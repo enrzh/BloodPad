@@ -1,0 +1,200 @@
+namespace bloodpad
+
+priv fn paint(mut sh: ui.Window, mut scene: ui.Scene<Action>, s: Launcher) needs { ui.WindowHost } {
+    let kind = scene.step_host(s, mut sh)
+    let _ = sh.present(mut scene, kind, true)
+}
+
+priv fn load_icons(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, MacApps } {
+    let next = std.Vec.new<ui.ImageId>()
+    let paths = std.Vec.new<str>()
+    let start = s.first * s.columns
+    let end = std.num.min(start + s.columns * s.lines, s.hits.len())
+    provide { std.mem.Arena } {
+        let pixels: [u8] = std.slice.new<u8>(65536, 0)
+        for i in start..end {
+            let cached = ui.ImageId.none()
+            for j in 0..s.paths.len() {
+                if s.paths[j] == s.hits[i].path { cached = s.icons[j]; break }
+            }
+            paths.push(s.hits[i].path.clone())
+            if !cached.is_none() {
+                next.push(cached)
+            } else if MacApps.pixels(std.bytes.of_str(s.hits[i].path), mut pixels) == 1 {
+                next.push(sh.upload_image(pixels, 128, 128))
+            } else {
+                next.push(ui.ImageId.none())
+            }
+        }
+    }
+    for id in s.icons {
+        let keep = false
+        for other in next {
+            if other.raw == id.raw { keep = true; break }
+        }
+        if !keep { sh.release_image(id) }
+    }
+    s.icons = move next
+    s.paths = move paths
+    s.dirty = false
+}
+
+priv fn position(mut sh: ui.Window, mut s: Launcher) -> (f32, f32) needs { ui.WindowHost } {
+    let width: f32 = 960.0
+    let height: f32 = 680.0
+    if sh.display_at_pointer() is .Some(display) {
+        let rect = display.frame_rect()
+        width = rect.w
+        height = rect.h
+        sh.set_logical_size(width.to_u32(), height.to_u32())
+        let _ = sh.set_panel_origin(rect.x, rect.y)
+    }
+    s.columns = std.num.max(1u64, std.num.min(10u64, width.to_u64() / 154))
+    s.lines = std.num.max(1u64, std.num.min(7u64, (std.num.max(300u64, height.to_u64()) - 162) / 132))
+    (width, height)
+}
+
+priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
+    let sh = ui.Window.open(960.0, 680.0, "BloodPad", .Dark, .FloatingPanel { start_hidden: true, focus: .Activating })
+    defer sh.close()
+    if !sh.is_open() { return 2u8 }
+    let previous = sh.launch_prev_pid()
+    let s = launcher()
+    restore(mut s)
+    let _ = sh.set_dock_icon_visible(true)
+    let (width, height) = position(mut sh, mut s)
+    let scene = ui.Scene.open<Action>(512, width, height)
+    defer scene.close()
+    let local = MacApps.begin(std.bytes.of_str("/Applications"))
+    defer release_job(local)
+    let system = MacApps.begin(std.bytes.of_str("/System/Applications"))
+    defer release_job(system)
+    let user = MacApps.begin(std.bytes.of_str("~/Applications"))
+    defer release_job(user)
+    s.refresh = false
+    let visible = true
+    let empty = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
+    let events = std.Vec.filled<ui.engine.HostEvent>(32, empty)
+    sh.set_visible(true)
+    paint(mut sh, mut scene, s)
+    ui.dispatch(mut scene, mut s, Action.Focus)
+    while !s.quit {
+        let changed = s.save || s.check_now || s.checking || s.open_page || s.apply_icon
+        sync_preferences(mut s, mut sh)
+        if changed || s.checking { scene.invalidate() }
+        if s.closing {
+            if s.pending { MacApps.detach() }
+            if previous <= 0 || !sh.hide_to_app(previous) { sh.set_visible(false) }
+            visible = false
+            dismissed(mut s)
+        }
+        if s.refresh && !s.loading {
+            release_job(local)
+            release_job(system)
+            release_job(user)
+            local = MacApps.begin(std.bytes.of_str("/Applications"))
+            system = MacApps.begin(std.bytes.of_str("/System/Applications"))
+            user = MacApps.begin(std.bytes.of_str("~/Applications"))
+            s.refresh = false
+            s.loading = true
+            scene.invalidate()
+        }
+        if s.loading && !s.request && !s.pending {
+            let jobs = [local, system, user]
+            let ready = true
+            for job in jobs {
+                if job is .Some(task) {
+                    if MacApps.ready(task) == 0 { ready = false }
+                }
+            }
+            if ready {
+                let failed = false
+                let raw = std.Vec.new<App>()
+                for job in jobs {
+                    if job is .Some(task) {
+                        if !append_snapshot(MacApps.result(task), mut raw) { failed = true }
+                    } else { failed = true }
+                }
+                publish(mut s, raw, failed)
+                if !failed {
+                    for id in s.icons { sh.release_image(id) }
+                    s.icons.clear()
+                    s.paths.clear()
+                }
+                scene.invalidate()
+            }
+        }
+        if s.request {
+            s.request = false
+            if s.selected < s.hits.len() {
+                s.pending = MacApps.launch(std.bytes.of_str(s.hits[s.selected].path)) == 1
+                s.failed = !s.pending
+                if s.failed { ui.dispatch(mut scene, mut s, Action.Focus) }
+                scene.invalidate()
+            }
+        }
+        if s.pending {
+            let state = MacApps.launch_state()
+            if completed_launch(mut s, state) { sh.set_visible(false); visible = false }
+            if state < 0 { s.pending = false; s.failed = true; ui.dispatch(mut scene, mut s, Action.Focus) }
+        }
+        if visible && s.dirty {
+            load_icons(mut sh, mut s)
+            scene.invalidate()
+        }
+        if visible { paint(mut sh, mut scene, s) }
+        let delay: u64 = if s.loading || s.pending { 16 } else { 250 }
+        let count = sh.poll_window(delay, mut events, mut scene, ui.OutlineText {})
+        for i in 0..count {
+            let ev = events[i]
+            if ev.kind == ui.engine.EV_QUIT { s.quit = true; break }
+            if ev.kind == ui.engine.EV_HOTKEY || ev.kind == ui.EV_REOPEN {
+                let front = MacApps.front()
+                previous = focus_target(previous, front)
+                if !visible {
+                    let _ = position(mut sh, mut s)
+                    s.page = 0
+                    s.query = ""
+                    refilter(mut s)
+                }
+                visible = true
+                sh.set_visible(true)
+                scene.invalidate()
+                ui.dispatch(mut scene, mut s, Action.Focus)
+                continue
+            }
+            if !visible { continue }
+            if ev.kind == ui.engine.EV_KEY && (ev.mods & 15u32) == 0 && (ev.a == 27 || (s.page == 0 && ev.a == 13) || ((s.page == 0 || s.page == 2) && ev.a >= 0xf700 && ev.a <= 0xf703)) {
+                navigate(mut s, ev.a)
+                if ev.a == 27 && s.page == 0 && !s.closing { ui.dispatch(mut scene, mut s, Action.Focus) }
+                scene.invalidate()
+            } else if ev.kind == ui.engine.EV_SCROLL && (s.page == 0 || s.page == 2) {
+                scroll_grid(mut s, ev.b)
+            } else if !sh.route_event(ev, mut scene, mut s) {
+                s.quit = true
+            }
+            if s.request || s.closing { break }
+        }
+    }
+    if s.applied != 0 { let _ = sh.unregister_hotkey(1) }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, MacApps } { run_launcher() }
+}
+
+pub fn dismissed(mut s: Launcher) {
+    s.pending = false
+    s.request = false
+    s.closing = false
+}
+
+pub fn completed_launch(mut s: Launcher, state: i32) -> bool {
+    if s.pending && state == 1 { s.pending = false; return true }
+    false
+}
+
+pub fn focus_target(_previous: i32, front: i32) -> i32 {
+    if front > 0 { front } else { 0 }
+}

@@ -55,6 +55,47 @@ uint64_t bp_read(const BPData *scan, uint64_t index, uint32_t field, uint8_t *ou
     }
 }
 
+static NSString *bundleName(NSDictionary *info) {
+    return textValue(info[@"CFBundleDisplayName"]) ?: textValue(info[@"CFBundleName"]);
+}
+
+// Resolve the target's resources independently of the launcher's development language.
+static NSString *localizedName(NSURL *url, NSArray<NSString *> *languages) {
+    NSURL *resources = [url URLByAppendingPathComponent:@"Contents/Resources" isDirectory:YES];
+    NSBundle *bundle = [NSBundle bundleWithURL:url];
+    NSArray *available = bundle.localizations;
+    NSMutableSet *tried = [NSMutableSet set];
+    for (NSString *language in languages) {
+        NSString *base = [language componentsSeparatedByString:@"-"].firstObject;
+        NSArray *choices = available.count ? [NSBundle preferredLocalizationsFromArray:available
+                                                      forPreferences:@[language]] : @[];
+        for (NSString *loc in @[language, base, choices.firstObject ?: @""]) {
+            if (!loc.length || ![loc.lastPathComponent isEqual:loc]) continue;
+            NSString *code = [NSLocale canonicalLanguageIdentifierFromString:loc];
+            if (![loc isEqual:language] && ![loc isEqual:base] &&
+                ![[code componentsSeparatedByString:@"-"].firstObject isEqual:base]) continue;
+            if ([tried containsObject:loc]) continue;
+            [tried addObject:loc];
+            NSURL *dir = [resources URLByAppendingPathComponent:[loc stringByAppendingPathExtension:@"lproj"]];
+            NSData *data = [NSData dataWithContentsOfURL:[dir URLByAppendingPathComponent:@"InfoPlist.strings"]];
+            if (!data) continue;
+            id plist = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
+            if (![plist isKindOfClass:NSDictionary.class]) continue;
+            NSString *name = bundleName(plist);
+            if (name) return name;
+        }
+    }
+    return nil;
+}
+
+NSString *BPDisplayName(NSURL *url, NSDictionary *info, NSArray *languages, NSString *finder) {
+    NSString *stem = url.lastPathComponent.stringByDeletingPathExtension.precomposedStringWithCanonicalMapping;
+    if ([finder.pathExtension.lowercaseString isEqual:@"app"]) finder = finder.stringByDeletingPathExtension;
+    finder = finder.precomposedStringWithCanonicalMapping;
+    if (finder.length && ![finder isEqual:stem] && ![finder isEqual:bundleName(info)]) return finder;
+    return localizedName(url, languages) ?: bundleName(info) ?: stem;
+}
+
 BPData *bp_scan(const uint8_t *root, size_t length) {
     @autoreleasepool {
         NSString *path = absolutePath(root, length);
@@ -87,12 +128,16 @@ BPData *bp_scan(const uint8_t *root, size_t length) {
             if (![appPath isEqual:raw] && ![fm fileExistsAtPath:appPath]) appPath = raw;
             NSDictionary *info = application(appPath);
             if (!info) continue;
-            NSDictionary *local = [NSBundle bundleWithURL:url].localizedInfoDictionary;
-            NSString *name = textValue(local[@"CFBundleDisplayName"]) ?: textValue(info[@"CFBundleDisplayName"])
-                ?: textValue(local[@"CFBundleName"]) ?: textValue(info[@"CFBundleName"])
-                ?: url.lastPathComponent.stringByDeletingPathExtension;
             NSString *identifier = textValue(info[@"CFBundleIdentifier"]) ?: @"";
+            // Finder can report a filename or short name for ordinary bundles.
+            // System apps can instead have a translated name supplied by macOS.
+            BOOL systemApp = [appPath hasPrefix:@"/System/Applications/"] ||
+                             [identifier hasPrefix:@"com.apple."];
+            NSString *finder = systemApp ? [fm displayNameAtPath:appPath] : nil;
+            NSString *name = BPDisplayName(url, info, NSLocale.preferredLanguages, finder);
+            NSString *english = localizedName(url, @[@"en"]) ?: bundleName(info) ?: @"";
             [rows addObject:@{
+                @(BP_ENGLISH): [english dataUsingEncoding:NSUTF8StringEncoding],
                 @(BP_ID): [identifier dataUsingEncoding:NSUTF8StringEncoding],
                 @(BP_PATH): [appPath dataUsingEncoding:NSUTF8StringEncoding],
                 @(BP_NAME): [name dataUsingEncoding:NSUTF8StringEncoding]
@@ -141,6 +186,298 @@ int32_t BPRequest(NSString *path, id workspace, BPCompletion done, void *context
 
 int32_t bp_open(const uint8_t *path, size_t length, BPCompletion done, void *context) {
     @autoreleasepool {
-        return BPRequest(absolutePath(path, length), NSWorkspace.sharedWorkspace, done, context);
+        NSString *file = absolutePath(path, length);
+        if (!file || !done || !NSThread.isMainThread) return 0;
+        return BPRequest(file, NSWorkspace.sharedWorkspace, done, context);
     }
+}
+
+@interface BPScanTask : NSObject
+@property(atomic, strong) NSArray *rows;
+@property(atomic) BOOL ready;
+@end
+@implementation BPScanTask
+@end
+
+BPData *bp_begin(const uint8_t *root, size_t length) {
+    @autoreleasepool {
+        BOOL optional = root && length == strlen("~/Applications") && !memcmp(root, "~/Applications", length);
+        NSString *path = optional ? [@"~/Applications" stringByExpandingTildeInPath] : absolutePath(root, length);
+        if (!path) return NULL;
+        BPScanTask *task = [BPScanTask new];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            @autoreleasepool {
+                if (optional && ![NSFileManager.defaultManager fileExistsAtPath:path]) task.rows = @[];
+                else {
+                    NSData *bytes = [path dataUsingEncoding:NSUTF8StringEncoding];
+                    task.rows = CFBridgingRelease(bp_scan(bytes.bytes, bytes.length));
+                }
+                task.ready = YES;
+            }
+        });
+        return (BPData *)CFBridgingRetain(task);
+    }
+}
+
+int32_t bp_ready(const BPData *task) {
+    return [(__bridge BPScanTask *)task ready];
+}
+
+BPData *bp_result(const BPData *task) {
+    @autoreleasepool {
+        NSArray *rows = [(__bridge BPScanTask *)task rows];
+        return rows ? snapshot(rows) : NULL;
+    }
+}
+
+int32_t bp_pixels(const uint8_t *path, size_t length, uint8_t *out, size_t capacity) {
+    @autoreleasepool {
+        if (!NSThread.isMainThread || !out || capacity < 128*128*4) return 0;
+        NSString *file = absolutePath(path, length);
+        if (!application(file)) return 0;
+        NSImage *icon = [NSWorkspace.sharedWorkspace iconForFile:file];
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+            pixelsWide:128 pixelsHigh:128 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+            isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bitmapFormat:0
+            bytesPerRow:512 bitsPerPixel:32];
+        NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+        if (!ctx || !icon) return 0;
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = ctx;
+        [icon drawInRect:NSMakeRect(0,0,128,128) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1];
+        [NSGraphicsContext restoreGraphicsState];
+        NSBitmapImageRep *rgb = [rep bitmapImageRepByConvertingToColorSpace:NSColorSpace.sRGBColorSpace
+            renderingIntent:NSColorRenderingIntentDefault];
+        if (!rgb || rgb.bitsPerPixel != 32 || rgb.isPlanar || rgb.bitmapFormat != 0) return 0;
+        for (int y = 0; y < 128; y++) {
+            const uint8_t *src = rgb.bitmapData + y * rgb.bytesPerRow;
+            for (int x = 0; x < 128; x++, src += 4, out += 4) {
+                unsigned a = src[3];
+                for (int c = 0; c < 3; c++) out[c] = a ? MIN(255u, (src[c]*255u + a/2)/a) : 0;
+                out[3] = a;
+            }
+        }
+        return 1;
+    }
+}
+
+static int32_t launchState = -1;
+// Only the current request may publish a result to the main-thread poller.
+static uintptr_t launchGeneration;
+void bp_detach(void) {
+    launchGeneration++;
+    launchState = -1;
+}
+
+static void launched(void *context, int32_t success, const char *error) {
+    if ((uintptr_t)context != launchGeneration) return;
+    launchState = success ? 1 : -1;
+}
+
+int32_t BPStart(NSString *file, id workspace) {
+    if (!NSThread.isMainThread || !launchState) return 0;
+    launchState = BPRequest(file, workspace, launched, (void *)++launchGeneration) ? 0 : -1;
+    return launchState == 0;
+}
+
+int32_t bp_launch(const uint8_t *path, size_t length) {
+    @autoreleasepool {
+        NSString *file = absolutePath(path, length);
+        if (!file || !NSThread.isMainThread) return 0;
+        return BPStart(file, NSWorkspace.sharedWorkspace);
+    }
+}
+
+int32_t bp_launch_state(void) { return launchState; }
+
+// Settings are an atomic property list of UTF-8 triples. Only Blood assigns
+// meaning to the records. Empty location selects the application support file.
+static NSURL *settingsURL(const uint8_t *location, size_t length) {
+    if (length) {
+        NSString *path = absolutePath(location, length);
+        return path ? [NSURL fileURLWithPath:path] : nil;
+    }
+    NSURL *base = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                     inDomains:NSUserDomainMask].firstObject;
+    return [base URLByAppendingPathComponent:@"BloodPad/settings.plist"];
+}
+
+BPData *bp_records(void) { return snapshot([NSMutableArray array]); }
+
+void bp_add(BPData *records, const uint8_t *a, size_t na, const uint8_t *b, size_t nb,
+            const uint8_t *c, size_t nc) {
+    @autoreleasepool {
+        [(__bridge NSMutableArray *)records addObject:@{
+            @0:[NSData dataWithBytes:a length:na], @1:[NSData dataWithBytes:b length:nb],
+            @2:[NSData dataWithBytes:c length:nc]}];
+    }
+}
+
+int32_t bp_save(const BPData *records, const uint8_t *location, size_t length) {
+    @autoreleasepool {
+        NSURL *url = settingsURL(location, length);
+        if (!url || !bp_count(records)) return 0;
+        NSMutableArray *list = [NSMutableArray array];
+        for (NSDictionary *row in (__bridge NSArray *)records) [list addObject:@[row[@0], row[@1], row[@2]]];
+        NSData *bytes = [NSPropertyListSerialization dataWithPropertyList:list
+            format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+        if (![NSFileManager.defaultManager createDirectoryAtURL:url.URLByDeletingLastPathComponent
+            withIntermediateDirectories:YES attributes:nil error:NULL]) return 0;
+        return [bytes writeToURL:url options:NSDataWritingAtomic error:NULL];
+    }
+}
+
+BPData *bp_load(const uint8_t *location, size_t length) {
+    @autoreleasepool {
+        NSURL *url = settingsURL(location, length);
+        if (!url) return NULL;
+        NSError *error = nil;
+        NSData *bytes = [NSData dataWithContentsOfURL:url options:0 error:&error];
+        if (!bytes) return [error.domain isEqual:NSCocoaErrorDomain] &&
+            error.code == NSFileReadNoSuchFileError ? bp_records() : NULL;
+        id list = [NSPropertyListSerialization propertyListWithData:bytes options:0 format:NULL error:NULL];
+        if (![list isKindOfClass:NSArray.class] || ![list count]) return NULL;
+        NSMutableArray *rows = [NSMutableArray array];
+        for (NSArray *row in list) {
+            if (![row isKindOfClass:NSArray.class] || row.count != 3) return NULL;
+            for (NSData *item in row) {
+                if (![item isKindOfClass:NSData.class] ||
+                    ![[NSString alloc] initWithData:item encoding:NSUTF8StringEncoding]) return NULL;
+            }
+            [rows addObject:@{@0:row[0], @1:row[1], @2:row[2]}];
+        }
+        return snapshot(rows);
+    }
+}
+
+int32_t bp_badge(int32_t classic) {
+    @autoreleasepool {
+        NSString *name = classic ? @"classic" : @"ruby";
+        NSString *file = [NSBundle.mainBundle pathForResource:name ofType:@"png"];
+        if (!file) file = [NSString stringWithFormat:@"Assets/%@.png", name];
+        NSImage *image = [[NSImage alloc] initWithContentsOfFile:file];
+        if (!image) return 0;
+        NSApp.applicationIconImage = image;
+        return 1;
+    }
+}
+
+int32_t bp_front(void) {
+    @autoreleasepool {
+        NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
+        return app.processIdentifier == NSProcessInfo.processInfo.processIdentifier ? 0 : app.processIdentifier;
+    }
+}
+
+uint64_t bp_ticks(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC); }
+
+void bp_measurement(uint64_t ns) {
+    @autoreleasepool {
+        NSString *report = [NSString stringWithFormat:@"500 apps, 100 queries, p95 = %llu ns\n",
+            (unsigned long long)ns];
+        [report writeToFile:@".blood/build/search.txt" atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    }
+}
+
+BPData *bp_info(void) {
+    @autoreleasepool {
+        NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.0.0";
+        NSString *stamp = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterMediumStyle
+                                                       timeStyle:NSDateFormatterShortStyle];
+        return snapshot(@[@{@0:[version dataUsingEncoding:NSUTF8StringEncoding],
+                            @1:[stamp dataUsingEncoding:NSUTF8StringEncoding],
+                            @2:[[@(bp_seconds()) stringValue] dataUsingEncoding:NSUTF8StringEncoding]}]);
+    }
+}
+
+uint64_t bp_seconds(void) { return (uint64_t)time(NULL); }
+
+// No URL is compiled in. A future release can supply a verified HTTPS endpoint
+// in the signed bundle. Do not follow redirects or transmit cookies/credentials.
+static NSURL *releaseURL(NSString *value) {
+    if (!textValue(value)) return nil;
+    NSURL *url = [NSURL URLWithString:value];
+    return [url.scheme.lowercaseString isEqual:@"https"] && url.host.length &&
+        !url.user && !url.password ? url : nil;
+}
+
+static NSURL *sourceURL(void) {
+    return releaseURL([NSBundle.mainBundle objectForInfoDictionaryKey:@"BloodPadReleaseSource"]);
+}
+
+@interface BPFeed : NSObject <NSURLSessionTaskDelegate>
+@end
+@implementation BPFeed
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+    willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
+    completionHandler:(void (^)(NSURLRequest *))completion {
+    completion(nil);
+}
+@end
+
+static BPData *feedResult;
+static BOOL fetching;
+static NSURL *releasePage;
+static BPData *feedRow(NSString *state, NSString *tag, NSString *notes) {
+    BPData *data = bp_records();
+    bp_add(data, (const uint8_t *)state.UTF8String, strlen(state.UTF8String),
+        (const uint8_t *)tag.UTF8String, strlen(tag.UTF8String),
+        (const uint8_t *)notes.UTF8String, strlen(notes.UTF8String));
+    return data;
+}
+
+BPData *bp_decode(const uint8_t *bytes, size_t count) {
+    @autoreleasepool {
+        releasePage = nil;
+        id json = count && count <= 1048576 ? [NSJSONSerialization JSONObjectWithData:
+            [NSData dataWithBytes:bytes length:count] options:0 error:NULL] : nil;
+        if (![json isKindOfClass:NSDictionary.class] ||
+            ![json[@"draft"] isKindOfClass:NSNumber.class] ||
+            ![json[@"prerelease"] isKindOfClass:NSNumber.class]) return feedRow(@"invalid", @"", @"");
+        if ([json[@"draft"] boolValue] || [json[@"prerelease"] boolValue])
+            return feedRow(@"preview", @"", @"");
+        NSString *tag = textValue(json[@"tag_name"]);
+        NSURL *url = releaseURL(json[@"html_url"]);
+        if (!tag || !url || ![url.host.lowercaseString isEqual:sourceURL().host.lowercaseString])
+            return feedRow(@"invalid", @"", @"");
+        releasePage = url;
+        NSString *notes = textValue(json[@"body"]) ?: @"";
+        if (notes.length > 140) notes = [notes substringWithRange:
+            [notes rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 140)]];
+        return feedRow(@"stable", tag, notes);
+    }
+}
+
+void bp_check(void) {
+    @autoreleasepool {
+        if (fetching || feedResult) return;
+        releasePage = nil;
+        NSURL *url = sourceURL();
+        if (!url) { feedResult = feedRow(@"missing", @"", @""); return; }
+        fetching = YES;
+        NSURLSessionConfiguration *cfg = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+        cfg.HTTPShouldSetCookies = NO;
+        cfg.HTTPCookieStorage = nil;
+        cfg.URLCredentialStorage = nil;
+        cfg.timeoutIntervalForResource = 12;
+        NSURLSession *session = [NSURLSession sessionWithConfiguration:cfg delegate:[BPFeed new]
+            delegateQueue:NSOperationQueue.mainQueue];
+        [[session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            if (error) feedResult = feedRow(error.code == NSURLErrorTimedOut ? @"timeout" : @"offline", @"", @"");
+            else if ([(NSHTTPURLResponse *)response statusCode] != 200) feedResult = feedRow(@"invalid", @"", @"");
+            else feedResult = bp_decode(data.bytes, data.length);
+            fetching = NO;
+        }] resume];
+        [session finishTasksAndInvalidate];
+    }
+}
+
+BPData *bp_checked(void) {
+    BPData *out = feedResult;
+    feedResult = NULL;
+    return out;
+}
+
+int32_t bp_release_page(void) {
+    return releasePage && [NSWorkspace.sharedWorkspace openURL:releasePage];
 }

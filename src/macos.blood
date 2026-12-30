@@ -1,13 +1,33 @@
 namespace bloodpad
 
 pub extern service MacApps {
-    fn scan(root: [u8]) -> std.ffi.Ptr<()> = "bp_scan"
+    fn check_updates() = "bp_check"
+    fn checked() -> Option<std.ffi.Ptr<()>> = "bp_checked"
+    fn release_page() -> i32 = "bp_release_page"
+    fn records() -> std.ffi.Ptr<()> = "bp_records"
+    fn add(data: std.ffi.Ptr<()>, a: [u8], b: [u8], c: [u8]) = "bp_add"
+    fn save(data: std.ffi.Ptr<()>, location: [u8]) -> i32 = "bp_save"
+    fn load(location: [u8]) -> Option<std.ffi.Ptr<()>> = "bp_load"
+    fn badge(classic: i32) -> i32 = "bp_badge"
+    fn front() -> i32 = "bp_front"
+    fn info() -> std.ffi.Ptr<()> = "bp_info"
+    fn seconds() -> u64 = "bp_seconds"
+    fn ticks() -> u64 = "bp_ticks"
+    fn measurement(ns: u64) = "bp_measurement"
+    fn begin(root: [u8]) -> Option<std.ffi.Ptr<()>> = "bp_begin"
+    fn ready(task: std.ffi.Ptr<()>) -> i32 = "bp_ready"
+    fn result(task: std.ffi.Ptr<()>) -> Option<std.ffi.Ptr<()>> = "bp_result"
+    fn pixels(path: [u8], mut out: [u8]) -> i32 = "bp_pixels"
+    fn launch(path: [u8]) -> i32 = "bp_launch"
+    fn detach() = "bp_detach"
+    fn launch_state() -> i32 = "bp_launch_state"
+    fn scan(root: [u8]) -> Option<std.ffi.Ptr<()>> = "bp_scan"
     fn count(data: std.ffi.Ptr<()>) -> u64 = "bp_count"
     fn read(data: std.ffi.Ptr<()>, index: u64, field: u32, mut out: [u8]) -> u64 = "bp_read"
     fn release(data: std.ffi.Ptr<()>) = "bp_release"
 }
 
-priv fn field_text(data: std.ffi.Ptr<()>, index: u64, field: u32) -> str needs { MacApps } {
+pub fn field_text(data: std.ffi.Ptr<()>, index: u64, field: u32) -> str needs { MacApps } {
     provide { std.mem.Arena } {
         let empty: [u8] = std.slice.new<u8>(0, 0)
         let n = MacApps.read(data, index, field, mut empty)
@@ -20,10 +40,16 @@ priv fn field_text(data: std.ffi.Ptr<()>, index: u64, field: u32) -> str needs {
 /// Append one root to a staging vector. Publish catalog(staging) only after success.
 pub fn scan_root(root: [u8], mut staging: std.Vec<App>) -> bool needs { MacApps } {
     let data = MacApps.scan(root)
-    if data.is_null() { return false }
+    append_snapshot(data, mut staging)
+}
+
+pub fn append_snapshot(snapshot: Option<std.ffi.Ptr<()>>, mut staging: std.Vec<App>) -> bool needs { MacApps } {
+    let .Some(data) = snapshot else { return false }
     let count = MacApps.count(data)
     for i in 0..count {
-        staging.push(app(field_text(data, i, 0), field_text(data, i, 1), field_text(data, i, 2)))
+        let row = app(field_text(data, i, 0), field_text(data, i, 1), field_text(data, i, 2))
+        row.english = fold_name(field_text(data, i, 4))
+        staging.push(move row)
     }
     MacApps.release(data)
     true
@@ -36,4 +62,8 @@ pub fn discover(user_apps: str) -> Option<std.Vec<App>> needs { MacApps } {
     if !scan_root(std.bytes.of_str("/System/Applications"), mut staging) { return .None }
     if user_apps.len > 0 && !scan_root(std.bytes.of_str(user_apps), mut staging) { return .None }
     .Some(catalog(staging))
+}
+
+pub fn release_job(job: Option<std.ffi.Ptr<()>>) needs { MacApps } {
+    if job is .Some(task) { MacApps.release(task) }
 }

@@ -6,6 +6,8 @@ pub struct App {
     pub name: str
     pub key: str
     pub folded: str
+    pub stem: str
+    pub english: str = ""
 }
 
 priv fn fold(s: str, accents: bool) -> str {
@@ -31,16 +33,30 @@ priv fn fold(s: str, accents: bool) -> str {
     out
 }
 
+pub fn fold_name(name: str) -> str { fold(name, true) }
+
+priv fn filename(path: str) -> str {
+    let end = path.len
+    if end < 5 { return "" }
+    let bytes = std.bytes.of_str(path)
+    if bytes[end - 4] != '.' { return "" }
+    let start = end - 4
+    while start > 0 && bytes[start - 1] != '/' { start -= 1 }
+    fold(path[start..end - 4], true)
+}
+
 pub fn app(bundle_id: str, path: str, name: str) -> App {
     let key = if bundle_id.len == 0 { std.text.concat("path:", path) }
         else { std.text.concat("id:", fold(bundle_id, false)) }
-    App { bundle_id: bundle_id.clone(), path: path.clone(), name: name.clone(), key: key, folded: fold(name, true) }
+    App { bundle_id: bundle_id.clone(), path: path.clone(), name: name.clone(), key: key, folded: fold(name, true), stem: filename(path) }
 }
 
 /// Resolve duplicates before sorting the visible names. Never rely on filesystem order.
 pub fn catalog(raw: [App]) -> std.Vec<App> {
     let sorted = std.Vec.new<App>()
-    for row in raw { sorted.push(row.clone()) }
+    for row in raw {
+        if row.key != "id:local.bloodpad.launcher" { sorted.push(row.clone()) }
+    }
     sorted.sort_by(|a: App, b: App| -> std.Ordering {
         let order = std.text.cmp(a.key, b.key)
         if order is .Equal { std.text.cmp(a.path, b.path) } else { order }
@@ -81,9 +97,9 @@ pub fn search(rows: [App], hidden: [str], query: str) -> std.Vec<App> {
     let later = std.Vec.new<App>()
     for row in rows {
         if excluded(hidden, row.key) { continue }
-        if needle.len == 0 || std.text.starts_with(row.folded, needle) {
+        if needle.len == 0 || std.text.starts_with(row.folded, needle) || std.text.starts_with(row.stem, needle) || std.text.starts_with(row.english, needle) {
             hits.push(row.clone())
-        } else if std.text.contains(row.folded, needle) {
+        } else if std.text.contains(row.folded, needle) || std.text.contains(row.stem, needle) || std.text.contains(row.english, needle) {
             later.push(row.clone())
         }
     }

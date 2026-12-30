@@ -1,0 +1,96 @@
+namespace bloodpad
+
+test "settings round trip preserves hidden identity, switches and missing apps" {
+    provide { MacApps } {
+        let s = launcher()
+        assert s.refresh_button && !s.daily && !s.classic && s.hotkey == 0
+        publish(mut s, [app("org.one", "/Old.app", "One")], false)
+        s.page = 4
+        hide_current(mut s)
+        assert s.hits.is_empty() && s.hidden.len() == 1
+        s.refresh_button = false
+        s.classic = true
+        s.daily = true
+        s.hotkey = 2
+        let records = encode_settings(s)
+        let next = launcher()
+        assert decode_settings(mut next, records)
+        MacApps.release(records)
+        assert next.daily && next.classic && !next.refresh_button && next.hotkey == 2
+        let empty = std.Vec.new<App>()
+        publish(mut next, empty, false)
+        assert next.hidden.len() == 1
+        next.query = "two"
+        publish(mut next, [app("org.one", "/New.app", "Two")], false)
+        assert next.hits.is_empty() && next.hidden[0].name == "Two"
+        unhide(mut next, 0)
+        assert next.hits.is_empty()
+        next.page = 2
+        refilter(mut next)
+        assert next.hits.len() == 1
+        unhide(mut next, 0)
+        back(mut next)
+        back(mut next)
+        assert next.hits.len() == 1 && next.hits[0].path == "/New.app"
+    }
+}
+
+test "malformed settings cannot replace the hidden list" {
+    provide { MacApps } {
+        let s = launcher()
+        s.hidden.push(app("", "/Test.app", "Test"))
+        let data = MacApps.records()
+        let bad = std.bytes.of_str("broken")
+        MacApps.add(data, bad, bad, bad)
+        assert !decode_settings(mut s, data)
+        MacApps.release(data)
+        assert s.hidden.len() == 1
+    }
+}
+
+test "refresh preserves identity and query, rolls back a failed scan and accepts removals" {
+    let s = launcher()
+    s.query = "a"
+    publish(mut s, [app("b", "/B.app", "Beta")], false)
+    publish(mut s, [app("a", "/A.app", "Alpha"), app("b", "/B.app", "Beta")], false)
+    assert s.selected == 1 && s.query == "a"
+    publish(mut s, [app("x", "/X.app", "Other")], true)
+    assert s.hits.len() == 2 && s.incomplete
+    publish(mut s, [app("a", "/A.app", "Alpha")], false)
+    assert s.hits.len() == 1 && s.selected == 0 && !s.incomplete
+}
+
+test "numeric releases, draft and preview, missing source and failures" {
+    assert update_result("1.9", "stable", "v1.10") == "Neue Version v1.10"
+    assert update_result("1.10", "stable", "1.10.0") == "BloodPad ist aktuell."
+    assert update_result("1.10", "stable", "1.9") == "BloodPad ist aktuell."
+    assert update_result("1.10", "preview", "2.0") == "Keine neue stabile Version."
+    assert update_result("1.10", "stable", "2.0-rc1") == "Ungültige Antwort."
+    assert update_result("1.10", "missing", "") == "Keine Releasequelle eingerichtet."
+    assert update_result("1.10", "offline", "") == "Verbindung fehlgeschlagen."
+    assert update_result("1.10", "timeout", "") == "Zeitüberschreitung."
+    assert update_result("1.10", "invalid", "") == "Ungültige Antwort."
+    assert !due(false, 0, 100000) && !due(true, 100, 86499) && due(true, 100, 86500)
+}
+
+test "search p95 on 500 isolated entries" {
+    provide { MacApps } {
+        let rows = std.Vec.new<App>()
+        let hidden = std.Vec.new<str>()
+        for i in 0..500u64 {
+            let name: str = if i % 2 == 0 { "Café " } else { "Studio Café " }
+            name.push_char(std.text.Char(0x4e00u32 + i.to_u32()))
+            rows.push(app(name, std.text.concat("/", name), name))
+        }
+        let samples = std.Vec.new<u64>()
+        for i in 0..100u64 {
+            let start = MacApps.ticks()
+            let hits = search(rows, hidden, if i % 2 == 0 { "cafe" } else { "stu" })
+            samples.push(MacApps.ticks() - start)
+            assert hits.len() == (if i % 2 == 0 { 500u64 } else { 250u64 })
+        }
+        samples.sort()
+        MacApps.measurement(samples[94])
+        assert samples[94] < 50000000u64
+    }
+}

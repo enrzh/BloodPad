@@ -1,13 +1,15 @@
 Package {
     name: "bloodpad"
+    entry: "bloodpad.main"
     src: "src"
     caps: []
     ffi: Ffi {
-        symbols: ["bp_scan", "bp_count", "bp_read", "bp_release"]
+        symbols: ["bp_check", "bp_checked", "bp_release_page", "bp_records", "bp_add", "bp_save", "bp_load", "bp_badge", "bp_front", "bp_info", "bp_seconds", "bp_ticks", "bp_measurement", "bp_begin", "bp_ready", "bp_result", "bp_pixels", "bp_launch", "bp_launch_state", "bp_detach", "bp_scan", "bp_count", "bp_read", "bp_release"]
         macos: Link {
             c_sources: ["native/BloodPad.m"]
             c_flags: ["-fobjc-arc"]
             frameworks: ["Foundation", "AppKit"]
         }
     }
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }]
 }

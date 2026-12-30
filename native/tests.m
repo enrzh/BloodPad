@@ -6,6 +6,8 @@
 #include <sys/stat.h>
 
 // Internal injection point. Never send a launch request to the real workspace.
+extern NSString *BPDisplayName(NSURL *, NSDictionary *, NSArray *, NSString *);
+extern int32_t BPStart(NSString *, id);
 extern int32_t BPRequest(NSString *, id, BPCompletion, void *);
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
@@ -74,13 +76,36 @@ static void completed(void *context, int32_t success, const char *error) {
 int main(void) {
     @autoreleasepool {
         NSFileManager *fm = NSFileManager.defaultManager;
-        NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        NSString *root = [[fm.currentDirectoryPath stringByAppendingPathComponent:@".blood/build"] stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         CHECK([fm createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:NULL]);
         atexit_b(^{
             @autoreleasepool {
                 if ([fm fileExistsAtPath:root]) [fm removeItemAtPath:root error:NULL];
             }
         });
+        NSString *prefs = [root stringByAppendingPathComponent:@"test.plist"];
+        BPData *records = bp_load(PATH(prefs));
+        CHECK(records && bp_count(records) == 0);
+        bp_add(records, PATH(@"v1"), PATH(@"0101"), PATH(@""));
+        bp_add(records, PATH(@"fixture.test"), PATH(@"/Test.app"), PATH(@"Über"));
+        CHECK(bp_save(records, PATH(prefs)));
+        bp_release(records);
+        records = bp_load(PATH(prefs));
+        CHECK(records && bp_count(records) == 2);
+        CHECK([readText(records, 0, 1) isEqual:@"0101"]);
+        CHECK([readText(records, 1, 0) isEqual:@"fixture.test"]);
+        CHECK([readText(records, 1, 2) isEqual:@"Über"]);
+        bp_release(records);
+        CHECK([@"broken" writeToFile:prefs atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+        CHECK(!bp_load(PATH(prefs)));
+        CHECK([[NSString stringWithContentsOfFile:prefs encoding:NSUTF8StringEncoding error:NULL] isEqual:@"broken"]);
+        BPData *invalid = bp_decode(PATH(@"not-json"));
+        CHECK([readText(invalid, 0, 0) isEqual:@"invalid"]);
+        bp_release(invalid);
+        NSString *preview = @"{\"draft\":true,\"prerelease\":false}";
+        BPData *draft = bp_decode(PATH(preview));
+        CHECK([readText(draft, 0, 0) isEqual:@"preview"]);
+        bp_release(draft);
         BPData *empty = bp_scan(PATH(root));
         CHECK(empty && bp_count(empty) == 0);
         bp_release(empty);
@@ -115,6 +140,22 @@ int main(void) {
         CHECK(([names isEqual:[NSSet setWithArray:@[@"Café", @"Copy Name", @"Fallback"]]]));
         CHECK(!bp_read(scan, 3, BP_NAME, NULL, 0) && !bp_read(scan, 0, BP_PNG, NULL, 0));
         bp_release(scan);
+        BPData *job = bp_begin(PATH(root));
+        CHECK(job);
+        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+        while (!bp_ready(job) && deadline.timeIntervalSinceNow > 0) [NSThread sleepForTimeInterval:0.01];
+        CHECK(bp_ready(job));
+        BPData *result = bp_result(job);
+        bp_release(job);
+        CHECK(result && bp_count(result) == 3);
+        bp_release(result);
+        uint8_t pixels[128*128*4] = {0};
+        CHECK(!bp_pixels(PATH(app), pixels, sizeof pixels - 1));
+        CHECK(bp_pixels(PATH(app), pixels, sizeof pixels));
+        int visible = 0;
+        for (size_t i = 3; i < sizeof pixels; i += 4) visible |= pixels[i];
+        CHECK(visible);
+        CHECK(!bp_launch(PATH(broken)) && bp_launch_state() == -1);
         bp_release(NULL);
         CHECK(!bp_scan(NULL, 0) && !bp_scan(PATH(@"relative")));
         CHECK(!bp_scan((const uint8_t *)"/\0x", 3));
@@ -139,6 +180,26 @@ int main(void) {
                 [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
             CHECK(state == (fail ? -1 : 1));
         }
+        fake.fail = NO;
+        CHECK(BPStart(app, fake) && bp_launch_state() == 0);
+        bp_detach();
+        // Queue a marker behind the successful but now stale callback.
+        int marker = 0;
+        CHECK(BPRequest(app, fake, completed, &marker));
+        NSDate *until = [NSDate dateWithTimeIntervalSinceNow:2];
+        while (!marker && until.timeIntervalSinceNow > 0)
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+        CHECK(marker == 1 && bp_launch_state() == -1);
+        NSDictionary *meta = @{@"CFBundleDisplayName":@"Calculator", @"CFBundleName":@"Calculator",
+            @"CFBundleDevelopmentRegion":@"en", @"CFBundleIdentifier":@"fixture.calc"};
+        NSString *calc = fixture(root, @"Calculator.app", meta);
+        NSString *de = [calc stringByAppendingPathComponent:@"Contents/Resources/de.lproj"];
+        CHECK([fm createDirectoryAtPath:de withIntermediateDirectories:YES attributes:nil error:NULL]);
+        CHECK([@{@"CFBundleName":@"Rechner"} writeToFile:[de stringByAppendingPathComponent:@"InfoPlist.strings"] atomically:YES]);
+        NSURL *url = [NSURL fileURLWithPath:calc isDirectory:YES];
+        CHECK([BPDisplayName(url, meta, @[@"de-DE"], @"Calculator.app") isEqual:@"Rechner"]);
+        CHECK([BPDisplayName(url, meta, @[@"en-US"], @"Calculator.app") isEqual:@"Calculator"]);
+        CHECK([BPDisplayName(url, meta, @[@"de-DE"], @"Taschenrechner.app") isEqual:@"Taschenrechner"]);
         CHECK([fm removeItemAtPath:root error:NULL]);
         CHECK(!bp_scan(PATH(root)));
         puts("BloodPad native tests passed");

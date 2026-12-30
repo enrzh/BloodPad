@@ -1,0 +1,50 @@
+namespace bloodpad
+
+test "empty catalog and no matches never request launch" {
+    let s = launcher()
+    s.loading = false
+    navigate(mut s, 13)
+    assert !s.request && status_text(s) == "Keine Apps gefunden"
+    s.incomplete = true
+    assert status_text(s) == "Die App-Ordner konnten nicht gelesen werden."
+    s.apps.push(app("a", "/A.app", "Alpha"))
+    s.query = "zzz"
+    refilter(mut s)
+    navigate(mut s, 13)
+    assert !s.request && status_text(s) == "Keine passenden Apps"
+    navigate(mut s, 27)
+    assert s.closing
+}
+
+test "arrow navigation scrolls, clamps a partial row and resets on filtering" {
+    let s = launcher()
+    s.columns = 2
+    s.lines = 1
+    s.apps.push(app("a", "/A.app", "Alpha"))
+    s.apps.push(app("b", "/B.app", "Beta"))
+    s.apps.push(app("c", "/C.app", "Charlie"))
+    refilter(mut s)
+    navigate(mut s, 0xf703)
+    assert s.selected == 1
+    navigate(mut s, 0xf701)
+    assert s.selected == 2 && s.first == 1
+    scroll_grid(mut s, 800)
+    assert s.first == 0 && s.selected == 0
+    s.query = "beta"
+    refilter(mut s)
+    assert s.selected == 0 && s.hits.len() == 1 && s.hits[0].bundle_id == "b"
+    navigate(mut s, 13)
+    assert s.request
+}
+
+test "FFI rejects malformed fixture paths without touching installed apps" {
+    provide { MacApps } {
+        let rows = std.Vec.new<App>()
+        let bad = std.bytes.of_str("fake/Invalid.app")
+        assert !scan_root(bad, mut rows)
+        assert rows.is_empty()
+        assert MacApps.begin(bad) is .None
+        assert MacApps.launch(bad) == 0
+        assert MacApps.launch_state() == -1
+    }
+}

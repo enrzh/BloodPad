@@ -1,18 +1,25 @@
-# BloodPad · Katalog und macOS-Brücke
+# BloodPad
 
-Stand der ersten Etappe ab a54a43e. Das Paket ist eine Bibliothek ohne Fenster oder Programmeinstieg.
+BloodPad zeigt Apps in einem rahmenlosen Blood-UI-Panel am Mauszeiger. Direkt tippen, mit Pfeiltasten auswählen und mit Return oder Klick öffnen. Scrollen verschiebt das Raster zeilenweise. Escape oder ein Klick auf den Hintergrund blendet das Panel aus. Dock-Symbol oder das gewählte globale Kürzel öffnen dasselbe Fenster erneut. Unter ⚙ stehen Aus, ⌃⌥B und ⌃⌥P zur Wahl. Standard ist Aus. Zum vollständigen Beenden in den Einstellungen „BloodPad beenden“ wählen.
 
-## Gesamtprüfung
+Rechtsklick auf eine Kachel und „Aus BloodPad ausblenden“ entfernen die App aus der Suche. Unter Einstellungen → Ausgeblendete Apps genügt ein Klick auf „Einblenden“. Die Auswahl von Ruby oder Classic ändert das Laufzeitsymbol. Die signierte App behält Ruby als Finder-Symbol. Die Schaltfläche ↻ kann ausgeblendet werden. „Apps neu einlesen“ in den Einstellungen bleibt verfügbar.
 
-Im Projektordner ausschließlich den freigegebenen Prüfer aufrufen und bis zum Ende warten.
+## Lokal bauen und prüfen
+
+macOS auf Apple Silicon, Xcode Command Line Tools, Blood 0.0.27 im PATH und die in package.lock fixierten Pakete im lokalen Blood-Cache vorausgesetzt. Vom Projektstamm aus ausführen.
 
 ```sh
-/Volumes/Predator/Bots/workspace/code-desk/auftraege/bloodpad-v1/pruefe
+mkdir -p .blood/build
+xcrun clang -fobjc-arc -framework AppKit -framework Foundation native/BloodPad.m native/tests.m -o .blood/build/native-tests
+.blood/build/native-tests
+blood check
+blood test
+blood build --offline -o .blood/build/BloodPad
 ```
 
-Der Prüfer baut BloodPad.m und tests.m mit Clang, ARC, Foundation und AppKit und führt das Testprogramm aus. Danach folgen `blood check` und `blood test` mit Blood 0.0.27 aus `/Volumes/Predator/Developer/BloodPad/0.0.27`. Das temporäre Verzeichnis `.blood/` ist von Git ausgeschlossen. Jeder Lauf erzeugt frische Fixtures. Exit 0 bedeutet Erfolg, 1 Fehler, 3 belegt, 4 abgelehnt und 5 Stopp.
+Der letzte Schritt erzeugt eine ausführbare Datei. Die Prüfung startet weder den Launcher noch installierte Apps. Die temporären Ausgaben unter .blood/ sind von Git ausgeschlossen.
 
-`native/tests.m` erzeugt unter NSTemporaryDirectory einen eigenen UUID-Ordner mit künstlichen Bundles und nicht lauffähigen Platzhaltern. Geprüft werden leere und fehlende Wurzeln, ungültige Pfade, Unterordner, gemischte Endung, UTF-8, Namenspriorität und Ersatzname, leere und doppelte IDs, symbolische Links, Agenten, Hintergrunddienste, falsche Pakettypen, defekte Executable-Angaben, fehlende Programme und eingebettete Apps. Dazu kommen Puffergrenzen, PNG-Signatur und abgelehnte Startanfragen. Ein Workspace-Testdouble kontrolliert Ziel, Aktivierung, Wiederverwendung einer Instanz und beide Callback-Ergebnisse. Kein gültiger Startauftrag geht an macOS. Der Test scannt keine installierten Apps.
+`native/tests.m` erzeugt unter .blood/build einen eigenen UUID-Ordner mit künstlichen Bundles und nicht lauffähigen Platzhaltern. Geprüft werden leere und fehlende Wurzeln, ungültige Pfade, Unterordner, gemischte Endung, UTF-8, Namenspriorität und Ersatzname, leere und doppelte IDs, symbolische Links, Agenten, Hintergrunddienste, falsche Pakettypen, defekte Executable-Angaben, fehlende Programme und eingebettete Apps. Dazu kommen Puffergrenzen, PNG-Signatur und abgelehnte Startanfragen. Ein Workspace-Testdouble kontrolliert Ziel, Aktivierung, Wiederverwendung einer Instanz und beide Callback-Ergebnisse. Kein gültiger Startauftrag geht an macOS. Der Test scannt keine installierten Apps.
 
 ## C-ABI in native/BloodPad.h
 
@@ -22,21 +29,42 @@ Alle Eingabepfade sind absolut und bestehen aus UTF-8-Bytes mit expliziter Läng
 | --- | --- |
 | bp_scan | Liest synchron eine Wurzel mit NSFileManager. Auf einem Worker aufrufen. NULL bei ungültiger oder nicht lesbarer Wurzel, ein leerer Snapshot bei null Treffern. Keine garantierte Reihenfolge. |
 | bp_count | Anzahl der Zeilen. NULL liefert 0. |
-| bp_read | Zeilen ab 0. Feld 0 Bundle-ID, 1 Pfad, 2 Anzeigename. UTF-8 ohne Terminator. Mit NULL und 0 die Bytezahl abfragen, dann in eigenen Puffer kopieren. Zu kleine Puffer bleiben unverändert. 0 bedeutet leeres Feld oder ungültigen Zugriff. |
+| bp_read | Zeilen ab 0. Feld 0 Bundle-ID, 1 Pfad, 2 lokalisierter Anzeigename, 4 englischer oder ursprünglicher Bundle-Name. UTF-8 ohne Terminator. Mit NULL und 0 die Bytezahl abfragen, dann in eigenen Puffer kopieren. Zu kleine Puffer bleiben unverändert. 0 bedeutet leeres Feld oder ungültigen Zugriff. |
 | bp_icon | Auf dem Hauptthread bei Bedarf NSWorkspace-Systemicon als PNG abrufen. Eigenes Ergebnis mit Zeile 0, Feld 3. NULL bei Fehler. Die angefragten 128 Punkte garantieren keine feste Pixelgröße. |
 | bp_release | Jeden erfolgreichen Scan und jedes Icon genau einmal nach dem letzten Zugriff freigeben. NULL erlaubt. |
 | bp_open | Auf dem Hauptthread. 0 lehnt ohne Callback ab. Bei 1 den Kontext bis zum einmaligen Callback auf der Hauptqueue gültig halten. Erfolg 1, sonst 0 mit nur im Callback gültiger UTF-8-Fehlermeldung. NSWorkspace soll aktivieren und keine neue Instanz erzwingen. Erfolg bestätigt keine tatsächliche Fokusübernahme. |
 
-Die Erkennung erwartet ein modernes APPL-Bundle mit ausführbarer Datei in Contents/MacOS. Sie prüft weder Binärformat noch Signatur oder Architektur. Der Scan behält die Schreibweise der Wurzel und liefert relative Bestandteile nach Möglichkeit in Unicode-NFC. NSBundle liefert lokalisierte Angaben, danach greifen die plist-Werte und der Dateiname. Versteckte Dateien, Paketinhalt und einzelne unlesbare Unterordner können fehlen. Ein Scan kann deshalb Teilergebnisse liefern. Echte Lokalisierungsvarianten, Berechtigungsfehler, Iconqualität, Start und Fokus sind offen.
+Die Erkennung erwartet ein modernes APPL-Bundle mit ausführbarer Datei in Contents/MacOS. Sie prüft weder Binärformat noch Signatur oder Architektur. Der Scan behält die Schreibweise der Wurzel und liefert relative Bestandteile nach Möglichkeit in Unicode-NFC. Ein abweichender Finder-Anzeigename bei System-Apps und die bevorzugten InfoPlist.strings haben Vorrang vor den allgemeinen plist-Werten und dem Dateinamen. Die Suche berücksichtigt auch den englischen Namen und den Dateinamen ohne Endung. BloodPad selbst wird über die Bundle-ID ausgeschlossen. Versteckte Dateien, Paketinhalt und einzelne unlesbare Unterordner können fehlen. Ein Scan kann deshalb Teilergebnisse liefern. Echte Lokalisierungsvarianten, Berechtigungsfehler, Iconqualität, Start und Fokus sind offen.
 
 Bei Über.app lieferte fileURLWithPath das Ü als U und kombinierendes Trema (NFD). NSURLComponents kodiert den übergebenen Pfad direkt. Scan und Starttest verlangen jeweils denselben vollständigen Pfad einschließlich der UTF-8-Bytes sowie dieselbe Geräte- und Inode-Nummer. Aktivierung und Instanzverhalten werden separat geprüft.
 
 ## Blood
 
-`package.blood` bindet für macOS nur die vier Scan- und Speicherfunktionen in Blood ein. `src/macos.blood` sammelt /Applications, /System/Applications und den vom Aufrufer aufgelösten Pfad zu ~/Applications (leer bei fehlendem Ordner). Bei Wurzelfehler liefert discover None, damit der Aufrufer den bisherigen Katalog behalten kann. Icon und Start sind für die spätere UI auf C-Seite verfügbar.
+Die Fenster- und Ereignisschleife in `src/main.blood` startet pro Wurzel (/Applications, /System/Applications und optional ~/Applications) einen asynchronen Scan mit bp_begin. bp_ready signalisiert Abschluss, bp_result liefert einen separat freizugebenden Snapshot oder NULL bei Fehler. Auch der Auftrag wird mit bp_release freigegeben. Blood kombiniert die lesbaren Ergebnisse und meldet unvollständige Scans.
+
+`src/launcher.blood` verwaltet Suchfeld, Auswahl, Scrollposition, Klicks und Meldungen. Für den sichtbaren Ausschnitt lädt Blood auf dem Hauptthread über bp_pixels pro App 128 × 128 RGBA8-Pixel in sRGB mit geradem Alpha. Bei Fehlschlag erscheint ein Platzhalter. bp_launch startet über bp_open höchstens eine Anfrage gleichzeitig. bp_launch_state meldet 0 während des Starts, 1 bei Erfolg und −1 bei Fehler. Der Launcher bleibt bei Fehler offen. bp_detach verwirft beim Ausblenden die Zuordnung zum ausstehenden Start. Spätere Rückmeldungen dürfen das erneut geöffnete Fenster nicht schließen.
 
 `src/catalog.blood` bildet getrennte Schlüssel für Bundle-ID (einfache Unicode-Faltung) und ersatzweise exakten Pfad. Bei gleichen Schlüsseln gewinnt der lexikografisch kleinste Pfad. Sortiert wird nach gefaltetem Namen und Schlüssel. Die Suche prüft zuerst die Ausblendliste und liefert Präfixe vor Teiltreffern. Sie berücksichtigt häufige lateinische Akzente und kombinierende Zeichen U+0300 bis U+036F. Vollständige Unicode-Normalisierung und sprachabhängige Sortierung fehlen. Ohne ID ändert ein Umzug den Schlüssel.
 
-`src/catalog_tests.blood` beschreibt vier Tests für Reihenfolge und Dubletten, Ersatzschlüssel, Suche und Ausblenden einschließlich fehlender und erneut installierter Apps. Verborgene Schlüssel leben unabhängig vom Katalog im Speicher. Persistenz, Neustarttest, Scan-Steuerung, Icon-Cache, UI und beide eigenen Iconvarianten folgen später.
+`src/catalog_tests.blood` beschreibt vier Tests für Reihenfolge und Dubletten, Ersatzschlüssel, Suche und Ausblenden einschließlich fehlender und erneut installierter Apps. Verborgene Schlüssel leben unabhängig vom Katalog im Speicher. Die Launcher-Tests ergänzen Navigation, leere Ergebnisse und FFI-Ablehnung ungültiger Pfade. Die nativen Fixtures prüfen zusätzlich asynchronen Scan und sichtbare Iconpixel. Fensterdarstellung, Fokus, Eingabemethoden, mehrere Bildschirme, reale Starts und Laufzeiten müssen separat am Mac geprüft werden.
 
-Der Entwurf orientiert sich an der lokalen Referenz 0.0.19. Maßgeblich für die Prüfung ist die projektlokale Version 0.0.27. Die Logiktests verwenden eigene Daten. Sie führen keinen Scan über die Blood-FFI aus.
+## Bundle
+
+`./bundle.sh` baut offline für den aktuellen Mac. Es erzeugt beide ICNS-Sätze mit sips und iconutil, verpackt die PNGs und das Programm, prüft die Info.plist und signiert und verifiziert `.blood/build/BloodPad.app` ad hoc. Vorgaben sind Version 1.0.0, Build 1 und die lokale Kennung local.bloodpad.launcher. Ein vorhandenes Bundle bleibt im temporären Paketordner als previous.app erhalten. Die reguläre Prüfung enthält diesen Paketierungsschritt nicht. Keine Notarisierung, Installation oder DMG-Erzeugung.
+
+## Einstellungen und Updates
+
+`src/preferences.blood` schreibt Schalter, letzte Prüfung und ausgeblendete Apps unabhängig vom Scan in eine versionierte Liste. bp_records und bp_add bauen Datensätze mit je drei UTF-8-Feldern auf. bp_save schreibt atomar, bp_load liefert die mit bp_release freizugebenden Daten. Der leere Speicherpfad wählt ~/Library/Application Support/BloodPad/settings.plist. Bei Schreibfehlern nimmt BloodPad Änderungen an der Ausblendliste zurück und warnt. Bei Kürzelkonflikten bleibt das Kürzel ausgeschaltet und kann erneut gewählt werden. Bei Lesefehlern sperrt BloodPad das Speichern und zeigt eine Warnung. Vor einer manuellen Reparatur die Datei sichern. Der Katalog wird beim Start neu aufgebaut. Fehler beim erneuten Scan lassen den letzten Katalog bestehen.
+
+bp_badge setzt das Laufzeitsymbol. bp_front liefert die Prozess-ID für die Fokusübergabe. bp_info und bp_seconds liefern Version und Zeit. bp_check und bp_checked starten und lesen die asynchrone Prüfung. Ohne bestätigte Quelle meldet sie das lokal und erzeugt keinen Netzverkehr. Die tägliche Prüfung ist standardmäßig aus und läuft nur im geöffneten Prozess. Für eine künftige Veröffentlichung ist ein HTTPS-Endpunkt im Info.plist-Schlüssel BloodPadReleaseSource vorgesehen. Er muss ein einzelnes JSON-Objekt mit tag_name, draft, prerelease, html_url und optional body liefern. Nur stabile numerische Versionen mit zwei oder drei Teilen und optionalem v-Präfix zählen. bp_release_page öffnet erst nach Klick eine HTTPS-Seite desselben Hosts. Keine automatische Installation.
+
+## Abnahme
+
+| Fall | Erwartung und Prüfumfang |
+| --- | --- |
+| Navigation | Auswahl und Scrollgrenzen im Logiktest. Reale Eingabe, Start und Fokuswechsel offen. |
+| Verbergen | Tests für alle verborgen, fehlende App, neue Version am anderen Pfad, explizite Rückkehr und erneutes Dekodieren. Dateirundlauf und Defekt mit separater nativer Testdatei. |
+| Aktualisieren | Änderungen, leerer Katalog, Auswahl und Rückfall auf letzten Stand bei Fehler werden mit Testeinträgen geprüft. |
+| Updates | Lokale Tests für 1.9 und 1.10, Gleichstand, ältere Versionen, Vorabversion, Entwurf, fehlende Quelle, Fehler und Tagesintervall. Keine Live-Abfrage. |
+| Suche | bp_ticks misst 100 Suchen über 500 lokale Einträge einschließlich Ergebniskopien. bp_measurement schreibt den 95. sortierten Wert nach .blood/build/search.txt. Grenze 50 ms. |
+| Gerät | Offen sind Startzeit, Öffnen unter 200 ms, Speicher nach 30 Öffnungen, Mehrschirmbetrieb, globales Kürzel, VoiceOver, Hell/Dunkel und reduzierte Bewegung. Das Panel hat eine feste dunkle Gestaltung. |

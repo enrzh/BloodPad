@@ -1,0 +1,347 @@
+namespace bloodpad
+
+pub enum Action {
+    Focus
+    Query { value: str }
+    Pick { index: u64 }
+    Close
+    Settings
+    Hidden
+    About
+    Back
+    Refresh
+    ToggleRefresh
+    ToggleIcon
+    Shortcut { choice: u32 }
+    Automatic
+    Check
+    Release
+    Context { index: u64 }
+    Hide
+    Restore { index: u64 }
+    Quit
+}
+
+pub struct Launcher {
+    hidden: std.Vec<App>
+    before_edit: std.Vec<App>
+    editing_hidden: bool = false
+    before_selected: u64 = 0
+    before_first: u64 = 0
+    page: u32 = 0
+    refresh_button: bool = true
+    classic: bool = false
+    apply_icon: bool = true
+    icon_error: bool = false
+    hotkey: u32 = 0
+    applied: u32 = 0
+    conflict: bool = false
+    daily: bool = false
+    check_now: bool = false
+    checking: bool = false
+    newer: bool = false
+    open_page: bool = false
+    last: u64 = 0
+    epoch: str = "0"
+    stamp: str = "Noch nicht geprüft"
+    result: str = "Keine Releasequelle eingerichtet."
+    version: str = ""
+    notes: str = ""
+    damaged: bool = false
+    write_error: bool = false
+    save: bool = false
+    refresh: bool = true
+    quit: bool = false
+    apps: std.Vec<App>
+    hits: std.Vec<App>
+    query: str = ""
+    columns: u64 = 6
+    lines: u64 = 4
+    first: u64 = 0
+    selected: u64 = 0
+    loading: bool = true
+    incomplete: bool = false
+    pending: bool = false
+    failed: bool = false
+    closing: bool = false
+    request: bool = false
+    wheel: i32 = 0
+    paths: std.Vec<str>
+    icons: std.Vec<ui.ImageId>
+    dirty: bool = true
+}
+
+pub fn launcher() -> Launcher {
+    Launcher { before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
+}
+
+pub fn refilter(mut s: Launcher) {
+    let hidden = std.Vec.new<str>()
+    for row in s.hidden { hidden.push(row.key.clone()) }
+    if s.page == 2 { s.hits = s.hidden.clone() }
+    else { s.hits = search(s.apps, hidden, s.query) }
+    s.first = 0
+    s.selected = 0
+    s.failed = false
+    s.dirty = true
+}
+
+pub fn navigate(mut s: Launcher, code: i32) {
+    let n = s.hits.len()
+    if code == 27 {
+        if s.page == 0 { s.closing = true } else { back(mut s) }
+        return
+    }
+    if s.page != 0 && s.page != 2 { return }
+    if n == 0 || s.pending || s.request { return }
+    let i = s.selected
+    let cols = s.columns
+    if code == 13 && s.page == 0 { s.request = true }
+    if code == 0xf700 && i >= cols { s.selected -= cols }
+    if code == 0xf701 && (i / cols + 1) * cols < n { s.selected = std.num.min(i + cols, n - 1) }
+    if code == 0xf702 && i > 0 { s.selected -= 1 }
+    if code == 0xf703 && i + 1 < n { s.selected += 1 }
+    let row = s.selected / cols
+    let old = s.first
+    if row < old { s.first = row }
+    if row >= old + s.lines { s.first = row + 1 - s.lines }
+    if s.first != old { s.dirty = true }
+}
+
+pub fn scroll_grid(mut s: Launcher, delta: i32) {
+    s.wheel += delta
+    let old = s.first
+    if s.wheel <= -640 && (old + s.lines) * s.columns < s.hits.len() { s.first += 1 }
+    if s.wheel >= 640 && old > 0 { s.first -= 1 }
+    if s.wheel <= -640 || s.wheel >= 640 { s.wheel = 0 }
+    if old != s.first {
+        s.dirty = true
+        let start = s.first * s.columns
+        if s.selected < start { s.selected = start }
+        if s.selected >= start + s.lines * s.columns { s.selected -= s.columns }
+    }
+}
+
+pub fn status_text(s: Launcher) -> str {
+    if s.damaged { return "Einstellungen beschädigt oder unlesbar. Datei bleibt unverändert." }
+    if s.write_error { return "Einstellungen konnten nicht gespeichert werden." }
+    if s.conflict { return "Kürzel nicht verfügbar. Bitte ein anderes wählen." }
+    if s.icon_error { return "App-Symbol konnte nicht geladen werden." }
+    if s.pending { return "App wird geöffnet …" }
+    if s.failed { return "Diese App konnte nicht geöffnet werden." }
+    if s.loading { return "Apps werden eingelesen …" }
+    if s.page == 2 && s.hits.is_empty() { return "Keine ausgeblendeten Apps" }
+    if s.page == 2 { return "Fehlende Apps bleiben vorgemerkt." }
+    if s.apps.is_empty() && s.incomplete { return "Die App-Ordner konnten nicht gelesen werden." }
+    if s.apps.is_empty() { return "Keine Apps gefunden" }
+    if s.hits.is_empty() { return "Keine passenden Apps" }
+    if s.incomplete { return "Einige App-Ordner konnten nicht gelesen werden." }
+    "Pfeiltasten zum Auswählen     ↵  Öffnen     esc  Schließen"
+}
+
+priv fn tile(s: Launcher, mut v: ui.View<Action>, i: u64, label: ui.StyleId) {
+    let active = i == s.selected
+    let surface = v.style(ui.Style {
+        radius: 19.0, border_w: if active { 1.5 } else { 0.0 },
+        border: .Some(ui.Color.srgb(255, 104, 119, 1.0)),
+        bg: .Some(ui.Color.srgb(255, 109, 125, if active { 0.15 } else { 0.0 })),
+        hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.10)), clip_children: true
+    })
+    let slot = i - s.first * s.columns
+    v.col_ix(i, ui.Box { w: .Fixed(128.0), h: .Fixed(120.0), align: .Center, justify: .Center, gap: 6.0, style: surface }) { mut v =>
+        if slot < s.icons.len() && !s.icons[slot].is_none() {
+            v.image("icon", ui.Size.new(if s.page == 2 { 56.0 } else { 76.0 }, if s.page == 2 { 56.0 } else { 76.0 }), s.icons[slot])
+        } else {
+            v.text_box("missing", "◇", .Fixed(56.0), .Fixed(56.0), label)
+        }
+        v.text_box("name", s.hits[i].name, .Fixed(118.0), .Fixed(18.0), label)
+        if s.page == 2 { v.text("restore", "Einblenden", label) }
+    }
+    if s.page == 2 {
+        v.on_click(.Restore { index: i })
+    } else {
+        v.on_click(.Pick { index: i })
+        v.on_right_click(.Context { index: i })
+    }
+    if s.page == 2 { v.describe_click_label(std.text.concat("Einblenden · ", s.hits[i].name)) }
+    else { v.describe_click_label(s.hits[i].name) }
+}
+
+impl ui.App<Action> for Launcher {
+    fn draw(s: Launcher, mut v: ui.View<Action>) {
+        let white = ui.Color.srgb(249, 249, 252, 1.0)
+        let label = v.style(ui.Style { color: .Some(white), font: ui.Font { size_pt: 13.0, align: .Center, face: ui.FACE_MEDIUM } })
+        let hint = v.style(ui.Style { color: .Some(ui.Color.srgb(201, 202, 212, 1.0)), font: ui.Font { size_pt: 14.0, align: .Center } })
+        let bg = v.style(ui.Style { bg: .Some(ui.Color.srgb(26, 26, 33, 1.0)) })
+        let field = v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(49, 49, 59, 1.0)), radius: 15.0, border_w: 1.0,
+            border: .Some(ui.Color.srgb(255, 255, 255, 0.21)), color: .Some(white)
+        })
+        v.col("pad", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 14.0, style: bg }) { mut v =>
+            if s.page == 1 || s.page == 3 || s.page == 4 {
+                settings_view(s, mut v, hint)
+            } else {
+            if s.page == 0 {
+            v.row("tools", ui.Box { align: .Center, justify: .End, gap: 12.0, max_w: 1440.0 }.with_pad_xy(32.0, 0.0)) { mut v =>
+                if s.refresh_button { v.button("reload", "↻", .Refresh); v.describe_click_label("Apps neu einlesen") }
+                v.button("settings", "⚙", .Settings)
+                v.describe_click_label("Einstellungen")
+            }
+            v.field("query", "Apps suchen", s.query, ui.FieldSpec {
+                w: .Fixed(398.0), h: .Fixed(46.0), font: .Some(ui.Font { size_pt: 18.0 }), style: field
+            }) { move value => .Query { value: move value } }
+            } else {
+                v.row("hidden", ui.Box { justify: .Center, align: .Center, gap: 24.0 }) { mut v =>
+                    v.button("back", "‹ Einstellungen", .Back)
+                    v.text("title", "Ausgeblendete Apps", label)
+                }
+            }
+            v.col("grid", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                for r in 0..s.lines {
+                    v.row_ix(r, ui.Box { w: .Fixed(s.columns.to_f32() * 144.0 - 16.0), h: .Fixed(120.0), gap: 16.0 }) { mut v =>
+                        for c in 0..s.columns {
+                            let i = (s.first + r) * s.columns + c
+                            if i < s.hits.len() { tile(s, mut v, i, label) }
+                        }
+                    }
+                }
+            }
+            v.text("hint", status_text(s), hint)
+            }
+        }
+        v.on_click(.Close)
+    }
+
+    fn on(mut s: Launcher, msg: Action, mut cmds: ui.Cmds<Action>) {
+        match msg {
+            .Focus => cmds.focus(ui.key("pad").child("query"))
+            .Close => {
+                if s.page == 0 { s.closing = true } else { back(mut s) }
+            }
+            .Back => {
+                back(mut s)
+                if s.page == 0 { cmds.focus(ui.key("pad").child("query")) }
+            }
+            .Settings => s.page = 1
+            .About => s.page = 3
+            .Hidden => { s.page = 2; refilter(mut s) }
+            .Context { index } => {
+                if index < s.hits.len() && !s.pending { s.selected = index; s.page = 4 }
+            }
+            .Hide => {
+                hide_current(mut s)
+                cmds.focus(ui.key("pad").child("query"))
+            }
+            .Restore { index } => unhide(mut s, index)
+            .Refresh => { if !s.loading { s.refresh = true } }
+            .ToggleRefresh => { s.refresh_button = !s.refresh_button; s.save = true }
+            .ToggleIcon => { s.classic = !s.classic; s.apply_icon = true; s.save = true }
+            .Shortcut { choice } => { s.conflict = false; s.hotkey = choice; s.save = true }
+            .Automatic => { s.daily = !s.daily; s.save = true }
+            .Check => { if !s.checking { s.check_now = true } }
+            .Release => s.open_page = true
+            .Quit => s.quit = true
+            .Query { value } => {
+                s.query = value.clone()
+                refilter(mut s)
+            }
+            .Pick { index } => {
+                if s.page == 0 && index < s.hits.len() && !s.pending {
+                    s.selected = index
+                    s.request = true
+                }
+            }
+        }
+    }
+}
+
+pub fn back(mut s: Launcher) {
+    let old = s.page
+    s.page = if old == 2 || old == 3 { 1 } else { 0 }
+    if old == 2 { refilter(mut s) }
+}
+
+// One rollback point for all edits delivered in the same event batch.
+priv fn remember_hidden(mut s: Launcher) {
+    if s.editing_hidden { return }
+    s.before_edit = s.hidden.clone()
+    s.before_selected = s.selected
+    s.before_first = s.first
+    s.editing_hidden = true
+}
+
+pub fn hide_current(mut s: Launcher) {
+    if s.page != 4 || s.selected >= s.hits.len() || s.damaged { return }
+    remember_hidden(mut s)
+    s.hidden.push(s.hits[s.selected].clone())
+    s.page = 0
+    s.save = true
+    refilter(mut s)
+}
+
+pub fn unhide(mut s: Launcher, index: u64) {
+    if s.page != 2 || index >= s.hidden.len() || s.damaged { return }
+    remember_hidden(mut s)
+    let _ = s.hidden.try_remove(index)
+    s.save = true
+    refilter(mut s)
+}
+
+pub fn publish(mut s: Launcher, raw: [App], failed: bool) {
+    s.loading = false
+    s.incomplete = failed
+    if failed && !s.apps.is_empty() { return }
+    let key: str = ""
+    if s.selected < s.hits.len() { key = s.hits[s.selected].key.clone() }
+    s.apps = catalog(raw)
+    for i in 0..s.hidden.len() {
+        for row in s.apps {
+            if s.hidden[i].key == row.key { s.hidden[i] = row.clone(); break }
+        }
+    }
+    if s.page == 4 { s.page = 0 }
+    refilter(mut s)
+    for i in 0..s.hits.len() {
+        if s.hits[i].key == key {
+            s.selected = i
+            if i / s.columns >= s.lines { s.first = i / s.columns + 1 - s.lines }
+            break
+        }
+    }
+}
+
+priv fn settings_view(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId) {
+    let title = v.style(ui.Style { font: ui.Font { size_pt: 24.0, face: ui.FACE_SEMIBOLD },
+        color: .Some(ui.Color.srgb(255, 255, 255, 1.0)) })
+    let panel = v.style(ui.Style { radius: 24.0, bg: .Some(ui.Color.srgb(40, 40, 49, 1.0)) })
+    v.col("settings", ui.Box { align: .Center, gap: 18.0, max_w: 580.0, style: panel }.with_pad_xy(32.0, 32.0)) { mut v =>
+        if s.page == 4 {
+            if s.selected < s.hits.len() { v.text("title", s.hits[s.selected].name, title) }
+            v.button("hide", "Aus BloodPad ausblenden", .Hide)
+        } else if s.page == 1 {
+            v.text("title", "Einstellungen", title)
+            v.button("hidden", "Ausgeblendete Apps", .Hidden)
+            v.button("icon", if s.classic { "App-Symbol · Classic" } else { "App-Symbol · Ruby" }, .ToggleIcon)
+            v.button("refresh", if s.refresh_button { "Aktualisieren-Button anzeigen · Ein" } else { "Aktualisieren-Button anzeigen · Aus" }, .ToggleRefresh)
+            v.button("scan", if s.loading { "Apps werden eingelesen …" } else { "Apps neu einlesen" }, .Refresh)
+            v.row("keys", ui.Box { align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
+                v.text("label", "Globales Kürzel", hint)
+                v.button("none", if s.hotkey == 0 { "✓ Aus" } else { "Aus" }, .Shortcut { choice: 0 })
+                v.button("b", if s.hotkey == 1 { "✓ ⌃⌥B" } else { "⌃⌥B" }, .Shortcut { choice: 1 })
+                v.button("p", if s.hotkey == 2 { "✓ ⌃⌥P" } else { "⌃⌥P" }, .Shortcut { choice: 2 })
+            }
+            v.button("about", "Über BloodPad", .About)
+            v.button("quit", "BloodPad beenden", .Quit)
+        } else {
+            v.text("title", std.text.concat("BloodPad ", s.version), title)
+            v.text("when", s.stamp, hint)
+            v.text("result", if s.checking { "Prüfung läuft …" } else { s.result }, hint)
+            if s.notes.len > 0 { v.text_box("notes", s.notes, .Fill, .Fixed(66.0), hint) }
+            if s.newer { v.button("release", "Release öffnen", .Release) }
+            v.button("check", "Nach Updates suchen", .Check)
+            v.button("daily", if s.daily { "Täglich prüfen · Ein" } else { "Täglich prüfen · Aus" }, .Automatic)
+        }
+        if s.damaged || s.write_error || s.conflict || s.icon_error { v.text("warning", status_text(s), hint) }
+        v.button("back", "Zurück", .Back)
+    }
+}

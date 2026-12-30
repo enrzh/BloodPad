@@ -1,0 +1,188 @@
+namespace bloodpad
+
+priv fn decimal(text: str) -> Option<u64> {
+    if text.len == 0 || text.len > 16 { return .None }
+    let n: u64 = 0
+    for b in std.bytes.of_str(text) {
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}
+
+priv fn version_parts(text: str) -> Option<std.Vec<u64>> {
+    let parts = std.Vec.new<u64>()
+    let part: str = ""
+    for c: u32 in text.chars() {
+        if c == 118 && parts.is_empty() && part.len == 0 && text.starts_with("v") {
+            if text.starts_with("vv") { return .None }
+            continue
+        }
+        if c == 46 {
+            let .Some(n) = decimal(part) else { return .None }
+            parts.push(n)
+            part = ""
+        } else {
+            if c < 48 || c > 57 { return .None }
+            part.push_char(std.text.Char(c))
+        }
+    }
+    let .Some(last) = decimal(part) else { return .None }
+    parts.push(last)
+    if parts.len() < 2 || parts.len() > 3 { return .None }
+    if parts.len() == 2 { parts.push(0) }
+    .Some(move parts)
+}
+
+pub fn update_result(current: str, state: str, tag: str) -> str {
+    if state == "missing" { return "Keine Releasequelle eingerichtet." }
+    if state == "offline" { return "Verbindung fehlgeschlagen." }
+    if state == "timeout" { return "Zeitüberschreitung." }
+    if state == "preview" { return "Keine neue stabile Version." }
+    if state != "stable" { return "Ungültige Antwort." }
+    let .Some(a) = version_parts(current) else { return "Unbekannte lokale Version." }
+    let .Some(b) = version_parts(tag) else { return "Ungültige Antwort." }
+    for i in 0..3u64 {
+        if b[i] > a[i] { return std.text.concat("Neue Version ", tag) }
+        if b[i] < a[i] { break }
+    }
+    "BloodPad ist aktuell."
+}
+
+pub fn due(enabled: bool, last: u64, now: u64) -> bool {
+    enabled && now >= last && now - last >= 86400
+}
+
+priv fn record(data: std.ffi.Ptr<()>, a: str, b: str, c: str) needs { MacApps } {
+    MacApps.add(data, std.bytes.of_str(a), std.bytes.of_str(b), std.bytes.of_str(c))
+}
+
+pub fn encode_settings(s: Launcher) -> std.ffi.Ptr<()> needs { MacApps } {
+    let data = MacApps.records()
+    let flags: str = ""
+    flags.push(if s.refresh_button { "1" } else { "0" })
+    flags.push(if s.classic { "1" } else { "0" })
+    flags.push(if s.daily { "1" } else { "0" })
+    flags.push(if s.hotkey == 1 { "1" } else if s.hotkey == 2 { "2" } else { "0" })
+    record(data, "BloodPad1", flags, s.epoch)
+    record(data, s.stamp, s.result, s.notes)
+    for row in s.hidden { record(data, row.bundle_id, row.path, row.name) }
+    data
+}
+
+pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { MacApps } {
+    let count = MacApps.count(data)
+    if count == 0 { return true }
+    if count < 2 || field_text(data, 0, 0) != "BloodPad1" { return false }
+    let flags = field_text(data, 0, 1)
+    let f = std.bytes.of_str(flags)
+    if f.len() != 4 || f[3] < '0' || f[3] > '2' { return false }
+    for i in 0..3u64 {
+        if f[i] != '0' && f[i] != '1' { return false }
+    }
+    let epoch = field_text(data, 0, 2)
+    let .Some(last) = decimal(epoch) else { return false }
+    let hidden = std.Vec.new<App>()
+    for i in 2u64..count {
+        let row = app(field_text(data, i, 0), field_text(data, i, 1), field_text(data, i, 2))
+        if !row.path.starts_with("/") || row.name.len == 0 { return false }
+        for other in hidden { if other.key == row.key { return false } }
+        hidden.push(move row)
+    }
+    s.hidden = move hidden
+    s.refresh_button = f[0] == '1'
+    s.classic = f[1] == '1'
+    s.daily = f[2] == '1'
+    s.hotkey = (f[3] - '0').to_u32()
+    s.epoch = move epoch
+    s.last = last
+    s.stamp = field_text(data, 1, 0)
+    s.result = field_text(data, 1, 1)
+    s.notes = field_text(data, 1, 2)
+    true
+}
+
+pub fn restore(mut s: Launcher) needs { MacApps } {
+    let info = MacApps.info()
+    s.version = field_text(info, 0, 0)
+    MacApps.release(info)
+    s.damaged = true
+    if MacApps.load(std.bytes.of_str("")) is .Some(data) {
+        let ok = decode_settings(mut s, data)
+        s.damaged = !ok
+        MacApps.release(data)
+    }
+}
+
+pub fn sync_preferences(mut s: Launcher, mut sh: ui.Window) needs { MacApps, ui.WindowHost } {
+    if s.applied != s.hotkey {
+        if s.applied == 1 || s.applied == 2 { let _ = sh.unregister_hotkey(1) }
+        s.conflict = false
+        if s.hotkey != 0 {
+            let code: u32 = if s.hotkey == 1 { 11 } else { 35 }
+            s.conflict = !sh.register_hotkey(1, code, ui.Mods { ctrl: true, opt: true })
+        }
+        registration(mut s)
+    }
+    if s.apply_icon {
+        let style: i32 = if s.classic { 1 } else { 0 }
+        s.icon_error = MacApps.badge(style) == 0
+        s.apply_icon = false
+    }
+    if !s.checking && (s.check_now || due(s.daily, s.last, MacApps.seconds())) {
+        s.check_now = false
+        s.checking = true
+        s.newer = false
+        MacApps.check_updates()
+    }
+    if s.checking {
+        if MacApps.checked() is .Some(data) {
+            let info = MacApps.info()
+            s.stamp = field_text(info, 0, 1)
+            s.epoch = field_text(info, 0, 2)
+            s.last = MacApps.seconds()
+            MacApps.release(info)
+            s.result = update_result(s.version, field_text(data, 0, 0), field_text(data, 0, 1))
+            s.newer = s.result.starts_with("Neue Version ")
+            s.notes = if s.newer { field_text(data, 0, 2) } else { "" }
+            MacApps.release(data)
+            s.checking = false
+            s.save = true
+        }
+    }
+    if s.open_page {
+        s.open_page = false
+        if s.newer && MacApps.release_page() == 0 { s.result = "Release konnte nicht geöffnet werden." }
+    }
+    if s.save && !s.damaged {
+        let data = encode_settings(s)
+        saved(mut s, MacApps.save(data, std.bytes.of_str("")) != 0)
+        MacApps.release(data)
+    }
+    s.save = false
+}
+
+pub fn registration(mut s: Launcher) {
+    // The old binding was unregistered before the attempt. Never persist
+    // a rejected choice, including one restored at startup.
+    if s.conflict {
+        s.hotkey = 0
+        s.save = true
+    }
+    s.applied = s.hotkey
+}
+
+pub fn saved(mut s: Launcher, ok: bool) {
+    s.write_error = !ok
+    if !s.editing_hidden { return }
+    if !ok {
+        s.hidden = s.before_edit.clone()
+        refilter(mut s)
+        if s.before_selected < s.hits.len() {
+            s.selected = s.before_selected
+            s.first = s.before_first
+        }
+    }
+    s.before_edit.clear()
+    s.editing_hidden = false
+}

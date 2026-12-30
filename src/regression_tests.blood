@@ -1,0 +1,84 @@
+namespace bloodpad
+
+test "late success cannot dismiss a reopened launcher" {
+    let s = launcher()
+    s.pending = true
+    navigate(mut s, 27)
+    assert s.closing
+    dismissed(mut s)
+    refilter(mut s)
+    assert !completed_launch(mut s, 1)
+    assert !s.pending && !s.failed
+    s.pending = true
+    assert completed_launch(mut s, 1)
+}
+
+test "active Dock reopen clears the old focus target" {
+    assert focus_target(123, 456) == 456
+    assert focus_target(123, 0) == 0
+}
+
+test "failed registration is inactive, not persisted and retryable" {
+    let s = launcher()
+    s.hotkey = 1
+    s.conflict = true
+    registration(mut s)
+    assert s.applied == 0 && s.hotkey == 0 && s.conflict
+    provide { MacApps } {
+        let data = encode_settings(s)
+        let copy = launcher()
+        assert decode_settings(mut copy, data)
+        MacApps.release(data)
+        assert copy.hotkey == 0
+    }
+    s.hotkey = 1
+    assert s.hotkey != s.applied
+    s.conflict = false
+    registration(mut s)
+    assert s.applied == 1
+}
+
+test "failed hide restores search results with warning" {
+    let s = launcher()
+    publish(mut s, [app("org.one", "/One.app", "One")], false)
+    s.query = "on"
+    s.page = 4
+    hide_current(mut s)
+    assert s.hits.is_empty()
+    saved(mut s, false)
+    assert s.write_error && s.hidden.is_empty() && s.hits.len() == 1
+    assert s.hits[0].name == "One" && s.query == "on"
+}
+
+test "failed restore keeps hidden app in settings and out of search" {
+    let s = launcher()
+    publish(mut s, [app("org.one", "/One.app", "One")], false)
+    s.page = 4
+    hide_current(mut s)
+    saved(mut s, true)
+    s.page = 2
+    refilter(mut s)
+    unhide(mut s, 0)
+    assert s.hits.is_empty()
+    saved(mut s, false)
+    assert s.write_error && s.hidden.len() == 1 && s.hits.len() == 1
+    back(mut s)
+    back(mut s)
+    assert s.hits.is_empty()
+}
+
+test "Rechner can also be found by Calculator" {
+    let s = launcher()
+    publish(mut s, [app("com.apple.calculator", "/System/Applications/Calculator.app", "Rechner")], false)
+    s.query = "calc"
+    refilter(mut s)
+    assert s.hits.len() == 1 && s.hits[0].name == "Rechner"
+    s.query = "rech"
+    refilter(mut s)
+    assert s.hits.len() == 1
+}
+
+test "catalog excludes launcher copies by bundle identifier" {
+    let rows = catalog([app("local.bloodpad.launcher", "/Other.app", "BloodPad"), app("org.other", "/BloodPad.app", "Other")])
+    assert rows.len() == 1 && rows[0].name == "Other"
+}
