@@ -1,0 +1,196 @@
+namespace bloodpad
+
+priv fn grid_fixture(count: u64) -> Launcher {
+    let s = launcher()
+    s.columns = 3
+    s.lines = 2
+    for i in 0..count {
+        let name: str = "Tool "
+        name.push_char(std.text.Char(65u32 + i.to_u32()))
+        s.apps.push(app(name, std.text.concat("/", name), name))
+    }
+    refilter(mut s)
+    s
+}
+
+test "arrow crosses a complete page in either direction and stops at edges" {
+    let s = grid_fixture(13)
+    navigate(mut s, 0xf702)
+    assert s.selected == 0 && s.first == 0
+    s.selected = 5
+    navigate(mut s, 0xf703)
+    assert s.selected == 6 && s.first == 2
+    navigate(mut s, 0xf702)
+    assert s.selected == 5 && s.first == 0
+    s.selected = 11
+    s.first = 2
+    navigate(mut s, 0xf701)
+    assert s.selected == 12 && s.first == 4
+    navigate(mut s, 0xf703)
+    assert s.selected == 12 && s.first == 4
+    navigate(mut s, 0xf700)
+    assert s.selected == 9 && s.first == 2
+}
+
+test "wheel turns a whole page and search starts from the first hit" {
+    let s = grid_fixture(13)
+    scroll_grid(mut s, -800)
+    assert s.first == 2 && s.selected == 6
+    s.query = "tool m"
+    refilter(mut s)
+    assert s.hits.len() == 1 && s.selected == 0 && s.first == 0
+    scroll_grid(mut s, -800)
+    assert s.first == 0 && s.selected == 0
+    s.query = "missing"
+    refilter(mut s)
+    assert s.hits.is_empty() && s.first == 0
+}
+
+test "display change uses the page containing selection even for a sparse last page" {
+    let s = grid_fixture(22)
+    s.selected = 19
+    s.first = 6
+    prepare_reopen(mut s, true, 960.0, 680.0)
+    assert s.columns == 6 && s.lines == 3 && s.selected == 19
+    assert s.first == 3
+    prepare_reopen(mut s, true, 1920.0, 1080.0)
+    assert s.first == 0 && s.selected == 19
+}
+
+test "refresh preserves the selected app on its whole page" {
+    let s = grid_fixture(13)
+    s.selected = 7
+    s.first = 2
+    let rows = s.apps.clone()
+    publish(mut s, rows, false)
+    assert s.selected == 7 && s.first == 2
+}
+
+test "dots clamp at the last page, preserve selection on repeat and never launch" {
+    let s = grid_fixture(13)
+    assert page_count(s) == 3
+    turn(mut s, 2)
+    assert s.selected == 12 && s.first == 4 && !s.request
+    turn(mut s, 3)
+    assert s.selected == 12 && s.first == 4
+    turn(mut s, 1)
+    navigate(mut s, 0xf703)
+    turn(mut s, 1)
+    assert s.selected == 7 && s.first == 2
+    navigate(mut s, 13)
+    assert s.request
+}
+
+test "horizontal swipe turns once, ignores momentum and rearms on next gesture" {
+    let s = grid_fixture(19)
+    page_gesture(mut s, -250, 12, 1000000, true, true, false, true)
+    assert s.first == 0
+    page_gesture(mut s, -260, 20, 2000000, false, true, false, true)
+    assert s.first == 2
+    page_gesture(mut s, -900, 0, 400000000, false, true, false, true)
+    page_gesture(mut s, -900, 0, 800000000, false, false, true, true)
+    assert s.first == 2
+    page_gesture(mut s, 640, 0, 900000000, true, true, false, true)
+    assert s.first == 0
+}
+
+test "wheel burst, quiet gap, edge and settings scroll" {
+    let s = grid_fixture(13)
+    page_gesture(mut s, 0, -32, 1000000, false, false, false, false)
+    page_gesture(mut s, 0, -900, 101000000, false, false, false, false)
+    page_gesture(mut s, 0, -600, 201000000, false, false, false, false)
+    assert s.first == 2
+    page_gesture(mut s, 0, -32, 501000000, false, false, false, false)
+    assert s.first == 4
+    page_gesture(mut s, 0, -32, 801000000, false, false, false, false)
+    assert s.first == 4
+    s.page = 2
+    scroll_grid(mut s, 800)
+    assert s.first == 3
+}
+
+test "slide settles, changes direction, and honors reduced motion" {
+    let s = grid_fixture(13)
+    turn(mut s, 1)
+    step_slide(mut s, 1, false)
+    assert s.shift > 0.0
+    step_slide(mut s, 140000001, false)
+    assert s.shift == 0.0 && s.slide == 0
+    turn(mut s, 0)
+    step_slide(mut s, 150000001, false)
+    assert s.shift < 0.0
+    step_slide(mut s, 155000001, true)
+    assert s.shift == 0.0 && s.slide == 0
+    turn(mut s, 1)
+    step_slide(mut s, 160000001, true)
+    assert s.shift == 0.0 && s.first == 2
+}
+
+test "zero hits and exact page multiple have no phantom page" {
+    let s = grid_fixture(12)
+    assert page_count(s) == 2
+    turn(mut s, 2)
+    assert s.first == 0
+    s.query = "zzz"
+    refilter(mut s)
+    assert page_count(s) == 0
+    turn(mut s, 0)
+    navigate(mut s, 13)
+    assert s.first == 0 && !s.request
+}
+
+// Blood 0.0.27 host mods: phase << 16, momentum phase << 19, precise bit 22.
+priv fn trackpad(mut s: Launcher, mods: u32, x: i32, y: i32, time: u64) {
+    grid_scroll(mut s, ui.engine.HostEvent {
+        kind: ui.engine.EV_SCROLL, mods: mods | 0x400000u32, a: x, b: y, t_ns: time
+    })
+}
+
+test "host phases lock across pauses and momentum until a zero delta reverse begin" {
+    let s = grid_fixture(19)
+    trackpad(mut s, 0x20000u32, -240, 0, 1)
+    assert s.first == 0
+    trackpad(mut s, 0x30000u32, -240, 0, 2)
+    assert s.first == 2 && s.selected == 6
+    trackpad(mut s, 0x30000u32, -640, 0, 300000000)
+    trackpad(mut s, 0x50000u32, 0, 0, 300000001)
+    trackpad(mut s, 0x100000u32, -640, 0, 500000000)
+    trackpad(mut s, 0x180000u32, -640, 0, 700000000)
+    assert s.first == 2
+    trackpad(mut s, 0x20000u32, 0, 0, 700000001)
+    trackpad(mut s, 0x30000u32, 480, 0, 700000002)
+    assert s.first == 0 && s.selected == 0
+}
+
+test "host begin rearms even when the previous momentum ends in the same event" {
+    let s = grid_fixture(19)
+    trackpad(mut s, 0x20000u32, -480, 0, 1)
+    trackpad(mut s, 0x50000u32, 0, 0, 2)
+    trackpad(mut s, 0x100000u32, -640, 0, 3)
+    trackpad(mut s, 0x2a0000u32, 0, 0, 4)
+    assert s.first == 2
+    trackpad(mut s, 0x30000u32, 480, 0, 5)
+    assert s.first == 0
+}
+
+test "fast diagonal host swipe follows the stronger axis even above forty points" {
+    let s = grid_fixture(19)
+    turn(mut s, 1)
+    trackpad(mut s, 0x20000u32, -960, 720, 1)
+    assert s.first == 4 && s.selected == 12
+}
+
+test "host arrow keys cross page boundaries and reverse during the slide" {
+    let s = grid_fixture(13)
+    s.selected = 5
+    let right = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: 0xf703, b: 0, t_ns: 1 }
+    let left = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: 0xf702, b: 0, t_ns: 2 }
+    assert grid_key(s, right)
+    navigate(mut s, right.a)
+    step_slide(mut s, 1, false)
+    assert s.selected == 6 && s.first == 2 && s.shift > 0.0
+    assert grid_key(s, left)
+    navigate(mut s, left.a)
+    step_slide(mut s, 2, false)
+    assert s.selected == 5 && s.first == 0 && s.shift < 0.0 && !s.request
+}

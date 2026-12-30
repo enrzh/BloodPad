@@ -4,6 +4,7 @@ pub enum Action {
     Focus
     Query { value: str }
     Pick { index: u64 }
+    Turn { number: u64 }
     Close
     Settings
     Hidden
@@ -66,6 +67,11 @@ pub struct Launcher {
     closing: bool = false
     request: bool = false
     wheel: i32 = 0
+    wheel_time: u64 = 0
+    wheel_locked: bool = false
+    slide: i32 = 0
+    slide_start: u64 = 0
+    shift: f32 = 0.0
     paths: std.Vec<str>
     icons: std.Vec<ui.ImageId>
     dirty: bool = true
@@ -80,6 +86,7 @@ pub fn refilter(mut s: Launcher) {
     for row in s.hidden { hidden.push(row.key.clone()) }
     if s.page == 2 { s.hits = s.hidden.clone() }
     else { s.hits = search(s.apps, hidden, s.query) }
+    reset_motion(mut s)
     s.first = 0
     s.selected = 0
     s.failed = false
@@ -101,6 +108,11 @@ pub fn navigate(mut s: Launcher, code: i32) {
     if code == 0xf701 && (i / cols + 1) * cols < n { s.selected = std.num.min(i + cols, n - 1) }
     if code == 0xf702 && i > 0 { s.selected -= 1 }
     if code == 0xf703 && i + 1 < n { s.selected += 1 }
+    if s.page == 0 {
+        let start = page_row(s)
+        if start != s.first { move_to(mut s, start) }
+        return
+    }
     let row = s.selected / cols
     let old = s.first
     if row < old { s.first = row }
@@ -108,7 +120,91 @@ pub fn navigate(mut s: Launcher, code: i32) {
     if s.first != old { s.dirty = true }
 }
 
+pub fn page_count(s: Launcher) -> u64 {
+    if s.hits.is_empty() { return 0 }
+    1 + (s.hits.len() - 1) / (s.columns * s.lines)
+}
+
+pub fn page_row(s: Launcher) -> u64 {
+    (s.selected / (s.columns * s.lines)) * s.lines
+}
+
+pub fn reset_motion(mut s: Launcher) {
+    s.wheel = 0
+    s.slide = 0
+    s.slide_start = 0
+    s.shift = 0.0
+}
+
+priv fn move_to(mut s: Launcher, start: u64) {
+    s.slide = if start > s.first { 1 } else { -1 }
+    s.slide_start = 0
+    s.first = start
+    s.dirty = true
+}
+
+pub fn turn(mut s: Launcher, number: u64) {
+    if s.page != 0 || s.pending || s.request || number >= page_count(s) { return }
+    let start = number * s.lines
+    if start == s.first { return }
+    s.selected = start * s.columns
+    move_to(mut s, start)
+}
+
+// Start after icon upload. Ease the incoming page to rest in 140 ms.
+pub fn step_slide(mut s: Launcher, now: u64, reduced: bool) {
+    if reduced || s.page != 0 || s.slide == 0 {
+        s.slide = 0
+        s.shift = 0.0
+        return
+    }
+    if s.slide_start == 0 { s.slide_start = now }
+    let elapsed = now - s.slide_start
+    if elapsed >= 140000000 {
+        s.slide = 0
+        s.shift = 0.0
+        return
+    }
+    let t: f32 = 1.0 - elapsed.to_f32() / 140000000.0
+    s.shift = s.slide.to_f32() * 38.0 * t * t * t
+}
+
+// Blood host scroll deltas are content motion in sixteenths of a point.
+// A phased gesture gets one turn. Unphased wheel bursts rearm after quiet.
+pub fn page_gesture(mut s: Launcher, x: i32, y: i32, now: u64, began: bool,
+                    phased: bool, momentum: bool, precise: bool) {
+    if began || (!momentum && !phased && now >= s.wheel_time && now - s.wheel_time >= 180000000) {
+        s.wheel_locked = false
+        s.wheel = 0
+    }
+    // A new contact can rearm paging without counting any momentum delta.
+    if momentum { return }
+    s.wheel_time = now
+    if s.wheel_locked { return }
+    let dx = x.to_i64()
+    let dy = y.to_i64()
+    let dominant = if dx * dx > dy * dy { x } else { y }
+    let delta = std.num.max(-640, std.num.min(640, dominant))
+    if delta == 0 { return }
+    if precise || phased {
+        s.wheel += delta
+        if s.wheel < 480 && s.wheel > -480 { return }
+    } else {
+        s.wheel = delta
+    }
+    let direction: i32 = if s.wheel < 0 { -640 } else { 640 }
+    s.wheel = 0
+    s.wheel_locked = true
+    scroll_grid(mut s, direction)
+}
+
 pub fn scroll_grid(mut s: Launcher, delta: i32) {
+    if s.page == 0 {
+        let current = s.first / s.lines
+        if delta < 0 { turn(mut s, current + 1) }
+        if delta > 0 && current > 0 { turn(mut s, current - 1) }
+        return
+    }
     s.wheel += delta
     let old = s.first
     if s.wheel <= -640 && (old + s.lines) * s.columns < s.hits.len() { s.first += 1 }
@@ -167,6 +263,63 @@ priv fn tile(s: Launcher, mut v: ui.View<Action>, i: u64, label: ui.StyleId) {
     else { v.describe_click_label(s.hits[i].name) }
 }
 
+priv fn dot_label(index: u64) -> str {
+    let text: str = "Seite "
+    let divisor: u64 = 1
+    while index / divisor >= 10 { divisor *= 10 }
+    while divisor > 0 {
+        text.push_byte(48u8 + ((index / divisor) % 10).to_u8())
+        divisor /= 10
+    }
+    text
+}
+
+priv fn dots(s: Launcher, mut v: ui.View<Action>) {
+    let count = page_count(s)
+    let current = s.first / s.lines
+    let visible = std.num.min(17u64, count)
+    let start = std.num.min(count - visible, std.num.max(8u64, current) - 8)
+    let font = ui.Font { size_pt: 12.0, align: .Center }
+    let lit = v.style(ui.Style { font: font, color: .Some(ui.Color.srgb(255, 255, 255, 0.96)) })
+    let dim = v.style(ui.Style { font: font, color: .Some(ui.Color.srgb(255, 255, 255, 0.36)) })
+    let target = v.style(ui.Style { radius: 11.0, hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.10)) })
+    v.row("pages", ui.Box { align: .Center, justify: .Center, h: .Fixed(24.0) }) { mut v =>
+        for i in start..start + visible {
+            v.col_ix(i, ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), justify: .Center, align: .Center, style: target }) { mut v =>
+                v.text("dot", "●", if current == i { lit } else { dim })
+            }
+            v.on_click(.Turn { number: i })
+            v.describe_click_label(dot_label(i + 1))
+        }
+    }
+}
+
+priv fn draw_grid(s: Launcher, mut v: ui.View<Action>, label: ui.StyleId) {
+    let cols = s.columns.to_f32()
+    let lines = s.lines.to_f32()
+    let pitch = (v.width() - 72.0) / cols
+    let spacing = (v.height() - 170.0) / lines
+    let dx: f32 = if s.page == 2 { 16.0 } else if pitch > 182.0 { 54.0 } else if pitch < 136.0 { 8.0 } else { pitch - 128.0 }
+    let dy: f32 = if s.page == 2 { 12.0 } else if spacing > 158.0 { 38.0 } else if spacing < 130.0 { 10.0 } else { spacing - 120.0 }
+    let span = cols * 128.0 + (cols - 1.0) * dx
+    // Offset only the grid. The field, toolbar and page controls stay still.
+    let inset = ui.Insets {
+        left: if s.shift > 0.0 { 2.0 * s.shift } else { 0.0 },
+        right: if s.shift < 0.0 { -2.0 * s.shift } else { 0.0 },
+        top: 0.0, bottom: 0.0, specified: true
+    }
+    v.col("grid", ui.Box { gap: dy, align: .Center, pad: inset }) { mut v =>
+        for r in 0..s.lines {
+            v.row_ix(r, ui.Box { w: .Fixed(span), h: .Fixed(120.0), gap: dx }) { mut v =>
+                for c in 0..s.columns {
+                    let i = (s.first + r) * s.columns + c
+                    if i < s.hits.len() { tile(s, mut v, i, label) }
+                }
+            }
+        }
+    }
+}
+
 impl ui.App<Action> for Launcher {
     fn draw(s: Launcher, mut v: ui.View<Action>) {
         let white = ui.Color.srgb(249, 249, 252, 1.0)
@@ -174,8 +327,8 @@ impl ui.App<Action> for Launcher {
         let hint = v.style(ui.Style { color: .Some(ui.Color.srgb(201, 202, 212, 1.0)), font: ui.Font { size_pt: 14.0, align: .Center } })
         let bg = v.style(ui.Style { bg: .Some(ui.Color.srgb(26, 26, 33, 1.0)) })
         let field = v.style(ui.Style {
-            bg: .Some(ui.Color.srgb(49, 49, 59, 1.0)), radius: 15.0, border_w: 1.0,
-            border: .Some(ui.Color.srgb(255, 255, 255, 0.21)), color: .Some(white)
+            bg: .Some(ui.Color.srgb(255, 255, 255, 0.08)), radius: 11.0, border_w: 1.0,
+            border: .Some(ui.Color.srgb(255, 255, 255, 0.16)), color: .Some(white)
         })
         v.col("pad", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 14.0, style: bg }) { mut v =>
             if s.page == 1 || s.page == 3 || s.page == 4 {
@@ -188,7 +341,7 @@ impl ui.App<Action> for Launcher {
                 v.describe_click_label("Einstellungen")
             }
             v.field("query", "Apps suchen", s.query, ui.FieldSpec {
-                w: .Fixed(398.0), h: .Fixed(46.0), font: .Some(ui.Font { size_pt: 18.0 }), style: field
+                w: .Fixed(280.0), h: .Fixed(34.0), font: .Some(ui.Font { size_pt: 15.0, align: .Center }), style: field
             }) { move value => .Query { value: move value } }
             } else {
                 v.row("hidden", ui.Box { justify: .Center, align: .Center, gap: 24.0 }) { mut v =>
@@ -196,17 +349,12 @@ impl ui.App<Action> for Launcher {
                     v.text("title", "Ausgeblendete Apps", label)
                 }
             }
-            v.col("grid", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                for r in 0..s.lines {
-                    v.row_ix(r, ui.Box { w: .Fixed(s.columns.to_f32() * 144.0 - 16.0), h: .Fixed(120.0), gap: 16.0 }) { mut v =>
-                        for c in 0..s.columns {
-                            let i = (s.first + r) * s.columns + c
-                            if i < s.hits.len() { tile(s, mut v, i, label) }
-                        }
-                    }
-                }
+            draw_grid(s, mut v, label)
+            if s.page == 0 && page_count(s) > 1 { dots(s, mut v) }
+            if s.page == 2 || s.hits.is_empty() || s.loading || s.pending || s.failed || s.incomplete ||
+                s.damaged || s.write_error || s.conflict || s.icon_error {
+                v.text("hint", status_text(s), hint)
             }
-            v.text("hint", status_text(s), hint)
             }
         }
         v.on_click(.Close)
@@ -244,6 +392,10 @@ impl ui.App<Action> for Launcher {
             .Query { value } => {
                 s.query = value.clone()
                 refilter(mut s)
+            }
+            .Turn { number } => {
+                turn(mut s, number)
+                cmds.focus(ui.key("pad").child("query"))
             }
             .Pick { index } => {
                 if s.page == 0 && index < s.hits.len() && !s.pending {
@@ -304,7 +456,11 @@ pub fn publish(mut s: Launcher, raw: [App], failed: bool) {
     for i in 0..s.hits.len() {
         if s.hits[i].key == key {
             s.selected = i
-            if i / s.columns >= s.lines { s.first = i / s.columns + 1 - s.lines }
+            if s.page == 2 {
+                if i / s.columns >= s.lines { s.first = i / s.columns + 1 - s.lines }
+            } else {
+                s.first = page_row(s)
+            }
             break
         }
     }

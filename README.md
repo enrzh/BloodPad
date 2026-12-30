@@ -1,6 +1,6 @@
 # BloodPad
 
-BloodPad zeigt Apps in einem rahmenlosen Blood-UI-Panel am Mauszeiger. Direkt tippen, mit Pfeiltasten auswählen und mit Return oder Klick öffnen. Scrollen verschiebt das Raster zeilenweise. Escape oder ein Klick auf den Hintergrund blendet das Panel aus. Dock-Symbol oder das gewählte globale Kürzel öffnen dasselbe Fenster erneut. Unter ⚙ stehen Aus, ⌃⌥B und ⌃⌥P zur Wahl. Standard ist Aus. Zum vollständigen Beenden in den Einstellungen „BloodPad beenden“ wählen.
+BloodPad zeigt Apps in einem rahmenlosen Blood-UI-Panel am Mauszeiger. Direkt tippen, mit Pfeiltasten auswählen und mit Return oder Klick öffnen. Im Hauptgitter blättern horizontale oder vertikale Trackpad-Gesten, das Mausrad und die Punkte unter dem Raster seitenweise. Die Pfeiltasten wechseln am Seitenrand mit der Auswahl weiter. In den Einstellungen bleiben ausgeblendete Apps zeilenweise scrollbar. Escape oder ein Klick auf den Hintergrund blendet das Panel aus. Dock-Symbol oder das gewählte globale Kürzel öffnen dasselbe Fenster erneut. Unter ⚙ stehen Aus, ⌃⌥B und ⌃⌥P zur Wahl. Standard ist Aus. Zum vollständigen Beenden in den Einstellungen „BloodPad beenden“ wählen.
 
 Rechtsklick auf eine Kachel und „Aus BloodPad ausblenden“ entfernen die App aus der Suche. Unter Einstellungen → Ausgeblendete Apps genügt ein Klick auf „Einblenden“. Die Auswahl von Ruby oder Classic ändert das Laufzeitsymbol. Die signierte App behält Ruby als Finder-Symbol. Die Schaltfläche ↻ kann ausgeblendet werden. „Apps neu einlesen“ in den Einstellungen bleibt verfügbar.
 
@@ -56,13 +56,21 @@ Die Fenster- und Ereignisschleife in `src/main.blood` startet pro Wurzel (/Appli
 
 `src/preferences.blood` schreibt Schalter, letzte Prüfung und ausgeblendete Apps unabhängig vom Scan in eine versionierte Liste. bp_records und bp_add bauen Datensätze mit je drei UTF-8-Feldern auf. bp_save schreibt atomar, bp_load liefert die mit bp_release freizugebenden Daten. Der leere Speicherpfad wählt ~/Library/Application Support/BloodPad/settings.plist. Bei Schreibfehlern nimmt BloodPad Änderungen an der Ausblendliste zurück und warnt. Bei Kürzelkonflikten bleibt das Kürzel ausgeschaltet und kann erneut gewählt werden. Bei Lesefehlern sperrt BloodPad das Speichern und zeigt eine Warnung. Vor einer manuellen Reparatur die Datei sichern. Der Katalog wird beim Start neu aufgebaut. Fehler beim erneuten Scan lassen den letzten Katalog bestehen.
 
-bp_badge setzt das Laufzeitsymbol. bp_front liefert die Prozess-ID für die Fokusübergabe. bp_info und bp_seconds liefern Version und Zeit. bp_check und bp_checked starten und lesen die asynchrone Prüfung. Ohne bestätigte Quelle meldet sie das lokal und erzeugt keinen Netzverkehr. Die tägliche Prüfung ist standardmäßig aus und läuft nur im geöffneten Prozess. Für eine künftige Veröffentlichung ist ein HTTPS-Endpunkt im Info.plist-Schlüssel BloodPadReleaseSource vorgesehen. Er muss ein einzelnes JSON-Objekt mit tag_name, draft, prerelease, html_url und optional body liefern. Nur stabile numerische Versionen mit zwei oder drei Teilen und optionalem v-Präfix zählen. bp_release_page öffnet erst nach Klick eine HTTPS-Seite desselben Hosts. Keine automatische Installation.
+bp_badge setzt das Laufzeitsymbol. bp_front liefert die Prozess-ID für die Fokusübergabe. bp_info und bp_seconds liefern Version und Zeit. Feld 5 von bp_info meldet über NSWorkspace, ob macOS reduzierte Bewegung vorgibt. bp_check und bp_checked starten und lesen die asynchrone Prüfung. Ohne bestätigte Quelle meldet sie das lokal und erzeugt keinen Netzverkehr. Die tägliche Prüfung ist standardmäßig aus und läuft nur im geöffneten Prozess. Für eine künftige Veröffentlichung ist ein HTTPS-Endpunkt im Info.plist-Schlüssel BloodPadReleaseSource vorgesehen. Er muss ein einzelnes JSON-Objekt mit tag_name, draft, prerelease, html_url und optional body liefern. Nur stabile numerische Versionen mit zwei oder drei Teilen und optionalem v-Präfix zählen. bp_release_page öffnet erst nach Klick eine HTTPS-Seite desselben Hosts. Keine automatische Installation.
+
+## Seitenwechsel
+
+Eine Seite umfasst alle sichtbaren Zeilen und Spalten. Die Suche beginnt auf der ersten Seite. Beim Aktualisieren oder Bildschirmwechsel bleibt der ausgewählte Treffer nach Möglichkeit sichtbar. Bei mehr als 17 Seiten wandert der Ausschnitt der Seitenpunkte mit der Auswahl.
+
+Die stärkere Scrollachse bestimmt die Richtung, bevor der Einzelimpuls auf 40 Punkte begrenzt wird. Trackpad-Gesten lösen ab 30 Punkten höchstens einen Wechsel aus. Nachlauf zählt nicht zur Bewegung. Ein neuer Gestenbeginn gibt den Wechsel sofort wieder frei, auch wenn dasselbe Ereignis das Ende des Nachlaufs meldet. Ohne Gestenphasen zählt eine Folge von Mausradimpulsen bis zu einer Pause von 180 ms als ein Blättervorgang. Die neue Seite gleitet nach dem Laden der sichtbaren Symbole in 140 ms um 38 Punkte an ihren Platz. Bei reduzierter Bewegung entfällt der Übergang.
+
+`src/paging_tests.blood` speist synthetische `HostEvent`-Werte im Format von Blood 0.0.27 in die Eingabelogik ein. Die Scrolltests durchlaufen `ev.input` mit Gestenphase (Bits 16–18), Nachlaufphase (19–21) und Präzisionsflag (22). Der Tastaturtest prüft die Auswahl beim sofortigen Zurückblättern während des Übergangs. Welche Phasen AppKit auf einem Gerät gemeinsam liefert, bleibt offen.
 
 ## Abnahme
 
 | Fall | Erwartung und Prüfumfang |
 | --- | --- |
-| Navigation | Auswahl und Scrollgrenzen im Logiktest. Reale Eingabe, Start und Fokuswechsel offen. |
+| Navigation | Isolierte Tests für Seitenränder, Punktziele, Suchbeginn, Bildschirmwechsel, Aktualisierung, Nachlauf, Mausrad und reduzierte Bewegung. Physisches Trackpad, Mausrad, Punkt-Hitflächen und Bildfluss bleiben am Mac zu prüfen. Reale Eingabe, Start und Fokuswechsel offen. |
 | Verbergen | Tests für alle verborgen, fehlende App, neue Version am anderen Pfad, explizite Rückkehr und erneutes Dekodieren. Dateirundlauf und Defekt mit separater nativer Testdatei. |
 | Aktualisieren | Änderungen, leerer Katalog, Auswahl und Rückfall auf letzten Stand bei Fehler werden mit Testeinträgen geprüft. |
 | Updates | Lokale Tests für 1.9 und 1.10, Gleichstand, ältere Versionen, Vorabversion, Entwurf, fehlende Quelle, Fehler und Tagesintervall. Keine Live-Abfrage. |

@@ -384,7 +384,9 @@ BPData *bp_info(void) {
         NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.0.0";
         NSString *stamp = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterMediumStyle
                                                        timeStyle:NSDateFormatterShortStyle];
-        return snapshot(@[@{@0:[version dataUsingEncoding:NSUTF8StringEncoding],
+        NSString *reduced = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? @"1" : @"0";
+        return snapshot(@[@{@5:[reduced dataUsingEncoding:NSUTF8StringEncoding],
+                            @0:[version dataUsingEncoding:NSUTF8StringEncoding],
                             @1:[stamp dataUsingEncoding:NSUTF8StringEncoding],
                             @2:[[@(bp_seconds()) stringValue] dataUsingEncoding:NSUTF8StringEncoding]}]);
     }

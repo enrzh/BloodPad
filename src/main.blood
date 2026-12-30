@@ -61,19 +61,14 @@ pub fn prepare_reopen(mut s: Launcher, visible: bool, width: f32, height: f32) {
     let old_columns = s.columns
     let old_lines = s.lines
     fit_grid(mut s, width, height)
-    s.wheel = 0
+    reset_motion(mut s)
     let showing_hidden = s.page == 2
     s.page = 0
     if !visible { s.query = "" }
     if !visible || showing_hidden {
         refilter(mut s)
     } else if old_columns != s.columns || old_lines != s.lines {
-        // Keep the selected hit visible and avoid blank rows at the end.
-        let row = s.selected / s.columns
-        let rows = (s.hits.len() + s.columns - 1) / s.columns
-        let last_start = std.num.max(rows, s.lines) - s.lines
-        s.first = std.num.min(s.first, std.num.min(row, last_start))
-        if row >= s.first + s.lines { s.first = row + 1 - s.lines }
+        s.first = page_row(s)
         s.dirty = true
     }
 }
@@ -81,6 +76,21 @@ pub fn prepare_reopen(mut s: Launcher, visible: bool, width: f32, height: f32) {
 pub fn escape_target(previous: i32, front: i32) -> i32 {
     // A different app may already have taken focus before we process Escape.
     if front > 0 { 0 } else { previous }
+}
+
+pub fn grid_key(s: Launcher, ev: ui.engine.HostEvent) -> bool {
+    ev.kind == ui.engine.EV_KEY && (ev.mods & 15u32) == 0 && (ev.a == 27 || (s.page == 0 && ev.a == 13) || ((s.page == 0 || s.page == 2) && ev.a >= 0xf700 && ev.a <= 0xf703))
+}
+
+pub fn grid_scroll(mut s: Launcher, ev: ui.engine.HostEvent) {
+    if s.page == 2 {
+        scroll_grid(mut s, ev.b)
+    } else if ev.input(0.0, 0.0) is .Some(input) {
+        if input is .Wheel { phase, momentum_phase, precise, .. } {
+            page_gesture(mut s, ev.a, ev.b, ev.t_ns, phase is .Began,
+                !(phase is .None), !(momentum_phase is .None), precise)
+        }
+    }
 }
 
 priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
@@ -174,8 +184,18 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             load_icons(mut sh, mut s)
             scene.invalidate()
         }
+        if visible && s.slide != 0 {
+            let reduced = false
+            if s.slide_start == 0 {
+                let info = MacApps.info()
+                reduced = field_text(info, 0, 5) == "1"
+                MacApps.release(info)
+            }
+            step_slide(mut s, MacApps.ticks(), reduced)
+            scene.invalidate()
+        }
         if visible { paint(mut sh, mut scene, s) }
-        let delay: u64 = if s.loading || s.pending { 16 } else { 250 }
+        let delay: u64 = if visible && s.slide != 0 { 8 } else if s.loading || s.pending { 16 } else { 250 }
         let count = sh.poll_window(delay, mut events, mut scene, ui.OutlineText {})
         for i in 0..count {
             let ev = events[i]
@@ -203,12 +223,12 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                 continue
             }
             if !visible { continue }
-            if ev.kind == ui.engine.EV_KEY && (ev.mods & 15u32) == 0 && (ev.a == 27 || (s.page == 0 && ev.a == 13) || ((s.page == 0 || s.page == 2) && ev.a >= 0xf700 && ev.a <= 0xf703)) {
+            if grid_key(s, ev) {
                 navigate(mut s, ev.a)
                 if ev.a == 27 && s.page == 0 && !s.closing { ui.dispatch(mut scene, mut s, Action.Focus) }
                 scene.invalidate()
             } else if ev.kind == ui.engine.EV_SCROLL && (s.page == 0 || s.page == 2) {
-                scroll_grid(mut s, ev.b)
+                grid_scroll(mut s, ev)
             } else if !sh.route_event(ev, mut scene, mut s) {
                 s.quit = true
             }
