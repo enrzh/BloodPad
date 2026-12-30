@@ -39,9 +39,9 @@ priv fn load_icons(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, Ma
     s.dirty = false
 }
 
-priv fn position(mut sh: ui.Window, mut s: Launcher) -> (f32, f32) needs { ui.WindowHost } {
-    let width: f32 = 960.0
-    let height: f32 = 680.0
+priv fn position(mut sh: ui.Window, fallback_w: f32, fallback_h: f32) -> (f32, f32) needs { ui.WindowHost } {
+    let width = fallback_w
+    let height = fallback_h
     if sh.display_at_pointer() is .Some(display) {
         let rect = display.frame_rect()
         width = rect.w
@@ -49,9 +49,38 @@ priv fn position(mut sh: ui.Window, mut s: Launcher) -> (f32, f32) needs { ui.Wi
         sh.set_logical_size(width.to_u32(), height.to_u32())
         let _ = sh.set_panel_origin(rect.x, rect.y)
     }
+    (width, height)
+}
+
+pub fn fit_grid(mut s: Launcher, width: f32, height: f32) {
     s.columns = std.num.max(1u64, std.num.min(10u64, width.to_u64() / 154))
     s.lines = std.num.max(1u64, std.num.min(7u64, (std.num.max(300u64, height.to_u64()) - 162) / 132))
-    (width, height)
+}
+
+pub fn prepare_reopen(mut s: Launcher, visible: bool, width: f32, height: f32) {
+    let old_columns = s.columns
+    let old_lines = s.lines
+    fit_grid(mut s, width, height)
+    s.wheel = 0
+    let showing_hidden = s.page == 2
+    s.page = 0
+    if !visible { s.query = "" }
+    if !visible || showing_hidden {
+        refilter(mut s)
+    } else if old_columns != s.columns || old_lines != s.lines {
+        // Keep the selected hit visible and avoid blank rows at the end.
+        let row = s.selected / s.columns
+        let rows = (s.hits.len() + s.columns - 1) / s.columns
+        let last_start = std.num.max(rows, s.lines) - s.lines
+        s.first = std.num.min(s.first, std.num.min(row, last_start))
+        if row >= s.first + s.lines { s.first = row + 1 - s.lines }
+        s.dirty = true
+    }
+}
+
+pub fn escape_target(previous: i32, front: i32) -> i32 {
+    // A different app may already have taken focus before we process Escape.
+    if front > 0 { 0 } else { previous }
 }
 
 priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
@@ -62,7 +91,8 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     let s = launcher()
     restore(mut s)
     let _ = sh.set_dock_icon_visible(true)
-    let (width, height) = position(mut sh, mut s)
+    let (width, height) = position(mut sh, 960.0, 680.0)
+    fit_grid(mut s, width, height)
     let scene = ui.Scene.open<Action>(512, width, height)
     defer scene.close()
     let local = MacApps.begin(std.bytes.of_str("/Applications"))
@@ -84,7 +114,9 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
         if changed || s.checking { scene.invalidate() }
         if s.closing {
             if s.pending { MacApps.detach() }
-            if previous <= 0 || !sh.hide_to_app(previous) { sh.set_visible(false) }
+            let target = escape_target(previous, MacApps.front())
+            if target <= 0 || !sh.hide_to_app(target) { sh.set_visible(false) }
+            previous = 0
             visible = false
             dismissed(mut s)
         }
@@ -135,7 +167,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
         }
         if s.pending {
             let state = MacApps.launch_state()
-            if completed_launch(mut s, state) { sh.set_visible(false); visible = false }
+            if completed_launch(mut s, state) { sh.set_visible(false); visible = false; previous = 0 }
             if state < 0 { s.pending = false; s.failed = true; ui.dispatch(mut scene, mut s, Action.Focus) }
         }
         if visible && s.dirty {
@@ -151,15 +183,22 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             if ev.kind == ui.engine.EV_HOTKEY || ev.kind == ui.EV_REOPEN {
                 let front = MacApps.front()
                 previous = focus_target(previous, front)
-                if !visible {
-                    let _ = position(mut sh, mut s)
-                    s.page = 0
-                    s.query = ""
-                    refilter(mut s)
+                let (w, h) = position(mut sh, width, height)
+                prepare_reopen(mut s, visible, w, h)
+                if width != w || height != h {
+                    // The host window stays alive. Do not wait for a resize event
+                    // to give the first frame and its input targets the new bounds.
+                    scene.close()
+                    scene = ui.Scene.open<Action>(512, w, h)
+                    width = w
+                    height = h
                 }
                 visible = true
                 sh.set_visible(true)
+                if s.dirty { load_icons(mut sh, mut s) }
                 scene.invalidate()
+                // Mount the search field before focusing, even for batched key events.
+                paint(mut sh, mut scene, s)
                 ui.dispatch(mut scene, mut s, Action.Focus)
                 continue
             }

@@ -1,0 +1,91 @@
+namespace bloodpad
+
+test "visible reopen on smaller display keeps selected search hit in view" {
+    let s = launcher()
+    fit_grid(mut s, 1920.0, 1080.0)
+    assert s.columns == 10 && s.lines == 6
+    for _i in 0..53u64 { s.apps.push(app("test", "/Test.app", "Test")) }
+    s.query = "tes"
+    refilter(mut s)
+    s.selected = 52
+    s.dirty = false
+    prepare_reopen(mut s, true, 960.0, 680.0)
+    assert s.columns == 6 && s.lines == 3
+    assert s.query == "tes" && s.selected == 52 && s.first == 6 && s.dirty
+    assert s.selected >= s.first * s.columns && s.selected < (s.first + s.lines) * s.columns
+}
+
+test "visible reopen on larger display removes obsolete scroll offset" {
+    let s = launcher()
+    fit_grid(mut s, 960.0, 680.0)
+    for _i in 0..53u64 { s.hits.push(app("test", "/Test.app", "Test")) }
+    s.selected = 52
+    s.first = 6
+    s.dirty = false
+    prepare_reopen(mut s, true, 2560.0, 1440.0)
+    assert s.first == 0 && s.columns == 10 && s.lines == 7
+    assert s.selected == 52 && s.dirty
+}
+
+test "reopen from settings mounts the search field and excludes hidden hits" {
+    let s = launcher()
+    s.apps.push(app("a", "/One.app", "One"))
+    s.hidden.push(app("a", "/One.app", "One"))
+    for page in [1u32, 2u32, 3u32, 4u32] {
+        s.page = page
+        refilter(mut s)
+        prepare_reopen(mut s, true, 1440.0, 900.0)
+        assert s.page == 0 && s.hits.is_empty()
+        navigate(mut s, 13)
+        assert !s.request
+    }
+}
+
+test "hidden reopen clears previous query and partial wheel gesture" {
+    let s = launcher()
+    s.wheel = -600
+    s.page = 1
+    s.query = "old"
+    prepare_reopen(mut s, false, 1280.0, 800.0)
+    assert s.page == 0 && s.query == "" && s.first == 0 && s.selected == 0
+    assert s.columns == 8 && s.lines == 4 && s.wheel == 0
+}
+
+test "escape never displaces a different foreground application" {
+    assert escape_target(321, 0) == 321
+    assert escape_target(321, 789) == 0
+    assert escape_target(focus_target(321, 0), 0) == 0
+    assert escape_target(focus_target(321, 789), 0) == 789
+}
+
+test "small and large grid dimensions stay bounded" {
+    let s = launcher()
+    fit_grid(mut s, 120.0, 100.0)
+    assert s.columns == 1 && s.lines == 1
+    fit_grid(mut s, 5120.0, 2880.0)
+    assert s.columns == 10 && s.lines == 7
+}
+
+test "same size visible reopen preserves current search and scroll position" {
+    let s = launcher()
+    fit_grid(mut s, 960.0, 680.0)
+    for _i in 0..36u64 { s.apps.push(app("test", "/Test.app", "Test")) }
+    s.query = "tes"
+    refilter(mut s)
+    s.selected = 20
+    s.first = 2
+    s.dirty = false
+    prepare_reopen(mut s, true, 960.0, 680.0)
+    assert s.query == "tes" && s.first == 2 && s.selected == 20
+    assert !s.dirty && s.page == 0
+}
+
+test "empty results stay empty on display change and Escape closes search" {
+    let s = launcher()
+    s.query = "missing"
+    prepare_reopen(mut s, true, 1920.0, 1080.0)
+    assert s.hits.is_empty() && s.selected == 0 && s.first == 0
+    assert s.query == "missing" && s.page == 0
+    navigate(mut s, 27)
+    assert s.closing && !s.request
+}
