@@ -1,0 +1,39 @@
+namespace bloodpad
+
+pub extern service MacApps {
+    fn scan(root: [u8]) -> std.ffi.Ptr<()> = "bp_scan"
+    fn count(data: std.ffi.Ptr<()>) -> u64 = "bp_count"
+    fn read(data: std.ffi.Ptr<()>, index: u64, field: u32, mut out: [u8]) -> u64 = "bp_read"
+    fn release(data: std.ffi.Ptr<()>) = "bp_release"
+}
+
+priv fn field_text(data: std.ffi.Ptr<()>, index: u64, field: u32) -> str needs { MacApps } {
+    provide { std.mem.Arena } {
+        let empty: [u8] = std.slice.new<u8>(0, 0)
+        let n = MacApps.read(data, index, field, mut empty)
+        let buf: [u8] = std.slice.new<u8>(n, 0)
+        let got = MacApps.read(data, index, field, mut buf)
+        std.text.from_utf8_lossy(buf[0..got])
+    }
+}
+
+/// Append one root to a staging vector. Publish catalog(staging) only after success.
+pub fn scan_root(root: [u8], mut staging: std.Vec<App>) -> bool needs { MacApps } {
+    let data = MacApps.scan(root)
+    if data.is_null() { return false }
+    let count = MacApps.count(data)
+    for i in 0..count {
+        staging.push(app(field_text(data, i, 0), field_text(data, i, 1), field_text(data, i, 2)))
+    }
+    MacApps.release(data)
+    true
+}
+
+/// Supply the absolute user Applications directory when present, otherwise "".
+pub fn discover(user_apps: str) -> Option<std.Vec<App>> needs { MacApps } {
+    let staging = std.Vec.new<App>()
+    if !scan_root(std.bytes.of_str("/Applications"), mut staging) { return .None }
+    if !scan_root(std.bytes.of_str("/System/Applications"), mut staging) { return .None }
+    if user_apps.len > 0 && !scan_root(std.bytes.of_str(user_apps), mut staging) { return .None }
+    .Some(catalog(staging))
+}

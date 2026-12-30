@@ -1,0 +1,53 @@
+namespace bloodpad
+
+test "duplicate identity chooses the same path in either scan order" {
+    let a = app("ORG.Example", "/A.app", "Alpha")
+    let b = app("org.example", "/B.app", "Beta")
+    let first = catalog([a.clone(), b.clone()])
+    let second = catalog([b, a])
+    assert first.len() == 1 && second.len() == 1
+    assert first[0].path == "/A.app" && second[0].path == first[0].path
+}
+
+test "path fallback distinguishes namesakes and cannot collide with an ID" {
+    let a = app("", "/A.app", "Same")
+    let b = app("", "/B.app", "Same")
+    let c = app("/A.app", "/C.app", "Same")
+    let rows = catalog([a.clone(), b, a.clone(), c])
+    assert rows.len() == 3
+    let hidden = std.Vec.new<str>()
+    hide(mut hidden, a.key)
+    let hits = search(rows, hidden, "sam")
+    assert hits.len() == 2 && hits[0].key != a.key && hits[1].key != a.key
+}
+
+test "prefix before substring, accent and case folding, stable alphabetical ties" {
+    let rows = catalog([
+        app("a", "/A.app", "A Café"),
+        app("b", "/B.app", "Café Pro"),
+        app("c", "/C.app", "Café"),
+        app("d", "/D.app", "Über")
+    ])
+    let hidden = std.Vec.new<str>()
+    let hits = search(rows, hidden, "CAFÉ")
+    assert hits.len() == 3
+    assert hits[0].bundle_id == "c" && hits[1].bundle_id == "b" && hits[2].bundle_id == "a"
+    assert search(rows, hidden, "uber").len() == 1
+    assert search(rows, hidden, "").len() == 4
+    assert search(rows, hidden, "zzz").is_empty()
+}
+
+test "hidden keys survive missing apps and reinstall until explicit restoration" {
+    let old = app("org.tool", "/Old.app", "Old")
+    let hidden = std.Vec.new<str>()
+    hide(mut hidden, old.key)
+    hide(mut hidden, old.key)
+    assert hidden.len() == 1
+    assert search(catalog([old.clone()]), hidden, "").is_empty()
+    let empty = std.Vec.new<App>()
+    assert search(empty, hidden, "").is_empty()
+    let rows = catalog([app("org.tool", "/New.app", "New")])
+    assert search(rows, hidden, "new").is_empty()
+    reveal(mut hidden, old.key)
+    assert search(rows, hidden, "new").len() == 1
+}

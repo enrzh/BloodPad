@@ -1,0 +1,13 @@
+Package {
+    name: "bloodpad"
+    src: "src"
+    caps: []
+    ffi: Ffi {
+        symbols: ["bp_scan", "bp_count", "bp_read", "bp_release"]
+        macos: Link {
+            c_sources: ["native/BloodPad.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["Foundation", "AppKit"]
+        }
+    }
+}
