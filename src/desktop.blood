@@ -43,25 +43,51 @@ pub fn missing_app(s: Launcher, mut v: ui.View<Action>, size: f32) {
 }
 
 priv fn tile(s: Launcher, mut v: ui.View<Action>, i: u64, g: DesktopLayout, label: ui.StyleId) {
-    let active = i == s.selected
+    let target = s.drag.active && i == s.drag.target
+    let active = if s.drag.active { target } else { i == s.selected }
     let surface = v.style(ui.Style {
-        radius: 21.0, border_w: if active { 1.0 } else { 0.0 },
-        border: .Some(ui.Color.srgb(255, 255, 255, 0.15)),
-        bg: .Some(ui.Color.srgb(255, 255, 255, if active { 0.09 } else { 0.0 })),
+        radius: 21.0, border_w: if target { 3.0 } else if active { 1.0 } else { 0.0 },
+        border: .Some(ui.Color.srgb(255, 255, 255, if target { 0.95 } else { 0.15 })),
+        bg: .Some(ui.Color.srgb(255, 255, 255, if target { 0.24 } else if active { 0.09 } else { 0.0 })),
         hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.12)), clip_children: true
     })
     let slot = i - s.first * s.columns
     v.col_ix(i, ui.Box { w: .Fixed(g.pitch - 8.0), h: .Fixed(g.row - 4.0), align: .Center, justify: .Center, gap: 3.0, style: surface }) { mut v =>
-        if slot < s.icons.len() && !s.icons[slot].is_none() {
-            v.image("icon", ui.Size.new(g.icon, g.icon), s.icons[slot])
-        } else {
-            missing_app(s, mut v, g.icon)
+        if !s.drag.active || i != s.drag.source {
+            if slot < s.icons.len() && !s.icons[slot].is_none() {
+                v.image("icon", ui.Size.new(g.icon, g.icon), s.icons[slot])
+            } else {
+                missing_app(s, mut v, g.icon)
+            }
+            v.text_box("name", s.hits[i].name, .Fixed(g.pitch - 12.0), .Fixed(20.0), label)
         }
-        v.text_box("name", s.hits[i].name, .Fixed(g.pitch - 12.0), .Fixed(20.0), label)
     }
     v.on_click(.Pick { index: i })
     v.on_right_click(.Context { index: i })
     v.describe_click_label(s.hits[i].name)
+}
+
+pub fn lifted_icon(s: Launcher, mut v: ui.View<Action>) {
+    let w = v.width()
+    let h = v.height()
+    let size = desktop_layout(s, w, h).icon * 1.12
+    let side = size + 12.0
+    let x = smaller(w - side, s.drag.x - side * 0.5)
+    let y = smaller(h - side, s.drag.y - side * 0.6)
+    let inset = ui.Insets { left: if x > 0.0 { x } else { 0.0 }, top: if y > 0.0 { y } else { 0.0 },
+        right: 0.0, bottom: 0.0, specified: true }
+    let glass = v.style(ui.Style { radius: side * 0.23, bg: .Some(ui.Color.srgb(24, 31, 57, 0.76)),
+        border_w: 1.5, border: .Some(ui.Color.srgb(255, 255, 255, 0.65)) })
+    v.col("pointer", ui.Box { h: .Fill, pad: inset }) { mut v =>
+        v.col("lifted", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: glass }) { mut v =>
+            let image = ui.ImageId.none()
+            for i in 0..s.paths.len() {
+                if s.paths[i] == s.hits[s.drag.source].path { image = s.icons[i]; break }
+            }
+            if image.is_none() { missing_app(s, mut v, size) }
+            else { v.image("icon", ui.Size.new(size, size), image) }
+        }
+    }
 }
 
 priv fn dot_label(index: u64) -> str {

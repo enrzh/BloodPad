@@ -2,6 +2,8 @@
 
 BloodPad zeigt Apps in einem rahmenlosen Blood-UI-Panel am Mauszeiger. Direkt tippen, mit Pfeiltasten auswählen und mit Return oder Klick öffnen. Im Hauptgitter blättern horizontale oder vertikale Trackpad-Gesten, das Mausrad und die Punkte unter dem Raster seitenweise. Die Pfeiltasten wechseln am Seitenrand mit der Auswahl weiter. In den Einstellungen bleiben ausgeblendete Apps zeilenweise scrollbar. Escape oder ein Klick auf den Hintergrund blendet das Panel aus. Dock-Symbol oder das gewählte globale Kürzel öffnen dasselbe Fenster erneut. Unter ⚙ stehen Aus, ⌃⌥B und ⌃⌥P zur Wahl. Standard ist Aus. Zum vollständigen Beenden in den Einstellungen „BloodPad beenden“ wählen.
 
+Bei leerer Suche wechseln ⌘← und ⌘→ ganze Seiten. Zum Sortieren ein Symbol ziehen und auf der gewünschten Rasterposition loslassen. Am linken oder rechten Fensterrand kurz halten, für einen weiteren Seitenwechsel den Rand verlassen und erneut ansteuern. Escape bricht das Ziehen ab. Die Reihenfolge bleibt lokal gespeichert. BloodPad liest ältere Einstellungen weiterhin. Nach dem ersten gespeicherten Sortieren können ältere Versionen die neue Einstellungsdatei nicht lesen.
+
 Rechtsklick auf eine Kachel und „Aus BloodPad ausblenden“ entfernen die App aus der Suche. Unter Einstellungen → Ausgeblendete Apps genügt ein Klick auf „Einblenden“. Die Auswahl von Ruby oder Classic ändert das Laufzeitsymbol. Die signierte App behält Ruby als Finder-Symbol. Die Schaltfläche ↻ kann ausgeblendet werden. „Apps neu einlesen“ in den Einstellungen bleibt verfügbar.
 
 ## Lokal bauen und prüfen

@@ -32,6 +32,10 @@ pub struct Launcher {
     panel_rows: u64 = 0
     saved_columns: u64 = 0
     saved_lines: u64 = 0
+    drag: GridDrag = GridDrag {}
+    order: std.Vec<str>
+    before_order: std.Vec<str>
+    editing_order: bool = false
     hidden: std.Vec<App>
     before_edit: std.Vec<App>
     editing_hidden: bool = false
@@ -87,13 +91,15 @@ pub struct Launcher {
 }
 
 pub fn launcher() -> Launcher {
-    Launcher { symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
+    Launcher { order: std.Vec.new<str>(), before_order: std.Vec.new<str>(), symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
 }
 
 pub fn refilter(mut s: Launcher) {
+    cancel_drag(mut s)
     let hidden = std.Vec.new<str>()
     for row in s.hidden { hidden.push(row.key.clone()) }
     if s.page == 2 { s.hits = s.hidden.clone() }
+    else if !s.order.is_empty() && s.query.len == 0 { s.hits = search(ordered_apps(s), hidden, s.query) }
     else { s.hits = search(s.apps, hidden, s.query) }
     reset_motion(mut s)
     s.first = 0
@@ -267,6 +273,7 @@ impl ui.App<Action> for Launcher {
                 if s.page == 0 { desktop(s, mut v, hint) }
                 else { settings_view(s, mut v, hint) }
             }
+            if s.drag.active { lifted_icon(s, mut v) }
         }
         v.on_click(desktop_click(false))
     }
@@ -291,7 +298,10 @@ impl ui.App<Action> for Launcher {
             .About => switch_page(mut s, 3)
             .Hidden => switch_page(mut s, 2)
             .Context { index } => {
-                if index < s.hits.len() && !s.pending { s.selected = index; s.page = 4 }
+                if s.page == 0 && !s.dirty && s.slide == 0 && index < s.hits.len() && !s.pending {
+                    s.selected = index
+                    s.page = 4
+                }
             }
             .Hide => {
                 hide_current(mut s)
@@ -315,7 +325,7 @@ impl ui.App<Action> for Launcher {
                 focus_query(mut cmds)
             }
             .Pick { index } => {
-                if s.page == 0 && index < s.hits.len() && !s.pending {
+                if s.page == 0 && !s.dirty && s.slide == 0 && index < s.hits.len() && !s.pending {
                     s.selected = index
                     s.request = true
                 }
@@ -332,6 +342,7 @@ pub fn back(mut s: Launcher) {
 // The hidden list uses the existing arrow, scroll and icon window logic
 // with one app per row. Restore the desktop before filtering again.
 pub fn switch_page(mut s: Launcher, target: u32) {
+    cancel_drag(mut s)
     if target == s.page { return }
     let was_hidden = s.page == 2
     if was_hidden && s.saved_columns > 0 {
@@ -376,12 +387,18 @@ pub fn unhide(mut s: Launcher, index: u64) {
 }
 
 pub fn publish(mut s: Launcher, raw: [App], failed: bool) {
+    cancel_drag(mut s)
     s.loading = false
     s.incomplete = failed
     if failed && !s.apps.is_empty() { return }
     let key: str = ""
     if s.selected < s.hits.len() { key = s.hits[s.selected].key.clone() }
     s.apps = catalog(raw)
+    if !failed && !s.damaged && !s.order.is_empty() {
+        let old = s.order.len()
+        for row in s.apps { append_key(mut s.order, row.key) }
+        if old != s.order.len() { s.save = true }
+    }
     for i in 0..s.hidden.len() {
         for row in s.apps {
             if s.hidden[i].key == row.key { s.hidden[i] = row.clone(); break }

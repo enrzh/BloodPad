@@ -76,15 +76,19 @@ pub fn catalog(raw: [App]) -> std.Vec<App> {
     rows
 }
 
-priv fn excluded(hidden: [str], key: str) -> bool {
-    for k in hidden {
+pub fn contains_key(keys: [str], key: str) -> bool {
+    for k in keys {
         if k == key { return true }
     }
     false
 }
 
 pub fn hide(mut hidden: std.Vec<str>, key: str) {
-    if !excluded(hidden, key) { hidden.push(key.clone()) }
+    append_key(mut hidden, key)
+}
+
+pub fn append_key(mut keys: std.Vec<str>, key: str) {
+    if !contains_key(keys, key) { keys.push(key.clone()) }
 }
 
 pub fn reveal(mut hidden: std.Vec<str>, key: str) {
@@ -96,7 +100,7 @@ pub fn search(rows: [App], hidden: [str], query: str) -> std.Vec<App> {
     let hits = std.Vec.new<App>()
     let later = std.Vec.new<App>()
     for row in rows {
-        if excluded(hidden, row.key) { continue }
+        if contains_key(hidden, row.key) { continue }
         if needle.len == 0 || std.text.starts_with(row.folded, needle) || std.text.starts_with(row.stem, needle) || std.text.starts_with(row.english, needle) {
             hits.push(row.clone())
         } else if std.text.contains(row.folded, needle) || std.text.contains(row.stem, needle) || std.text.contains(row.english, needle) {

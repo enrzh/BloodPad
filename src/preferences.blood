@@ -64,16 +64,18 @@ pub fn encode_settings(s: Launcher) -> std.ffi.Ptr<()> needs { MacApps } {
     flags.push(if s.classic { "1" } else { "0" })
     flags.push(if s.daily { "1" } else { "0" })
     flags.push(if s.hotkey == 1 { "1" } else if s.hotkey == 2 { "2" } else { "0" })
-    record(data, "BloodPad1", flags, s.epoch)
+    record(data, if s.order.is_empty() { "BloodPad1" } else { "BloodPad2" }, flags, s.epoch)
     record(data, s.stamp, s.result, s.notes)
     for row in s.hidden { record(data, row.bundle_id, row.path, row.name) }
+    for key in s.order { record(data, "order", "", key) }
     data
 }
 
 pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { MacApps } {
     let count = MacApps.count(data)
     if count == 0 { return true }
-    if count < 2 || field_text(data, 0, 0) != "BloodPad1" { return false }
+    let version = field_text(data, 0, 0)
+    if count < 2 || (version != "BloodPad1" && version != "BloodPad2") { return false }
     let flags = field_text(data, 0, 1)
     let f = std.bytes.of_str(flags)
     if f.len() != 4 || f[3] < '0' || f[3] > '2' { return false }
@@ -83,12 +85,23 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
     let epoch = field_text(data, 0, 2)
     let .Some(last) = decimal(epoch) else { return false }
     let hidden = std.Vec.new<App>()
+    let order = std.Vec.new<str>()
     for i in 2u64..count {
+        if version == "BloodPad2" && field_text(data, i, 1).len == 0 {
+            let key = field_text(data, i, 2)
+            if field_text(data, i, 0) != "order" || contains_key(order, key) { return false }
+            if !(key.starts_with("id:") && key.len > 3) && !key.starts_with("path:/") { return false }
+            order.push(move key)
+            continue
+        }
+        if !order.is_empty() { return false }
         let row = app(field_text(data, i, 0), field_text(data, i, 1), field_text(data, i, 2))
         if !row.path.starts_with("/") || row.name.len == 0 { return false }
         for other in hidden { if other.key == row.key { return false } }
         hidden.push(move row)
     }
+    if version == "BloodPad2" && order.is_empty() { return false }
+    s.order = move order
     s.hidden = move hidden
     s.refresh_button = f[0] == '1'
     s.classic = f[1] == '1'
@@ -154,6 +167,10 @@ pub fn sync_preferences(mut s: Launcher, mut sh: ui.Window) needs { MacApps, ui.
         s.open_page = false
         if s.newer && MacApps.release_page() == 0 { s.result = "Release konnte nicht geöffnet werden." }
     }
+    flush_preferences(mut s)
+}
+
+pub fn flush_preferences(mut s: Launcher) needs { MacApps } {
     if s.save && !s.damaged {
         let data = encode_settings(s)
         saved(mut s, MacApps.save(data, std.bytes.of_str("")) != 0)
@@ -174,6 +191,20 @@ pub fn registration(mut s: Launcher) {
 
 pub fn saved(mut s: Launcher, ok: bool) {
     s.write_error = !ok
+    if s.editing_order {
+        if !ok {
+            s.order = s.before_order.clone()
+            refilter(mut s)
+            // The old row belongs to the old grid. Keep refilter's safe
+            // selection for searches, dialogs and missing results.
+            if s.page == 0 && s.query.len == 0 && s.before_selected < s.hits.len() {
+                s.selected = s.before_selected
+                s.first = page_row(s)
+            }
+        }
+        s.before_order.clear()
+        s.editing_order = false
+    }
     if !s.editing_hidden { return }
     if !ok {
         s.hidden = s.before_edit.clone()

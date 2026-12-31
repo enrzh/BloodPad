@@ -1,0 +1,251 @@
+namespace bloodpad
+
+test "command arrows belong to the empty main grid only" {
+    let s = launcher()
+    let right = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1, a: 0xf703, b: 0, t_ns: 1 }
+    assert grid_key(s, right)
+    s.query = "mail"
+    assert !grid_key(s, right)
+    s.query = ""
+    s.page = 2
+    assert !grid_key(s, right)
+}
+
+priv fn drag_fixture() -> Launcher {
+    let s = launcher()
+    s.columns = 2
+    s.lines = 1
+    s.refresh = false
+    publish(mut s, [app("A", "/A.app", "A"), app("B", "/B.app", "B"),
+        app("C", "/C.app", "C"), app("D", "/D.app", "D"), app("", "/E.app", "E")], false)
+    // Model the completed first paint before accepting pointer input.
+    s.dirty = false
+    s
+}
+
+// 600 x 400, two tiles centred on (190,200) and (410,200).
+priv fn pointer(mut s: Launcher, kind: u32, x: i32) -> bool {
+    drag_event(mut s, ui.engine.HostEvent { kind: kind, mods: 0, a: x * 16, b: 3200, t_ns: 1 }, 600.0, 400.0, 100)
+}
+
+test "click slop launches once, right click routes normally, drag back consumes release" {
+    let s = drag_fixture()
+    assert !drag_event(mut s, ui.engine.HostEvent { kind: ui.engine.EV_DOWN, mods: 65536, a: 3040, b: 3200, t_ns: 1 }, 600.0, 400.0, 1)
+    assert pointer(mut s, ui.engine.EV_DOWN, 410)
+    assert pointer(mut s, ui.engine.EV_UP, 412)
+    assert s.request && s.selected == 1 && !s.save
+    s.request = false
+    assert pointer(mut s, ui.engine.EV_DOWN, 190)
+    assert pointer(mut s, ui.engine.EV_MOVE, 410)
+    assert s.drag.active && !s.request && !s.save
+    assert pointer(mut s, ui.engine.EV_UP, 190)
+    assert !s.request && !s.closing && !s.save
+}
+
+test "edge dwell turns once, rearms inside and commits across pages" {
+    let s = drag_fixture()
+    assert pointer(mut s, ui.engine.EV_DOWN, 190)
+    assert pointer(mut s, ui.engine.EV_MOVE, 598)
+    edge_tick(mut s, 100000000)
+    assert s.first == 0
+    edge_tick(mut s, 500000000)
+    edge_tick(mut s, 2000000000)
+    assert s.first == 1 && s.order.is_empty()
+    assert pointer(mut s, ui.engine.EV_MOVE, 410)
+    assert pointer(mut s, ui.engine.EV_MOVE, 598)
+    edge_tick(mut s, 500000000)
+    assert s.first == 2
+    assert pointer(mut s, ui.engine.EV_UP, 190)
+    assert s.save && s.selected == 4 && s.hits[4].key == "id:a"
+    assert s.hits[3].key == "path:/E.app" && !s.request && !s.closing
+    saved(mut s, false)
+    assert s.write_error && s.order.is_empty() && s.hits[0].name == "A" && s.first == 0
+}
+
+test "blur resize escape and invalid release restore original page and consume up" {
+    for kind in [ui.engine.EV_BLUR, ui.engine.EV_RESIZE, ui.engine.EV_KEY, ui.engine.EV_MOVE] {
+        let s = drag_fixture()
+        s.selected = 1
+        assert pointer(mut s, ui.engine.EV_DOWN, 190)
+        assert pointer(mut s, ui.engine.EV_MOVE, 598)
+        edge_tick(mut s, 500000000)
+        let consumed = drag_event(mut s, ui.engine.HostEvent { kind: kind, mods: 0, a: 27, b: 0, t_ns: 1 }, 600.0, 400.0, 500000001)
+        if kind == ui.engine.EV_KEY { assert consumed }
+        assert pointer(mut s, ui.engine.EV_UP, if kind == ui.engine.EV_MOVE { -1 } else { 410 })
+        assert !s.save && !s.request && !s.closing && s.first == 0 && s.selected == 1 && !s.drag.active
+    }
+}
+
+test "blocked grids never arm" {
+    let s = drag_fixture()
+    s.loading = true
+    assert !pointer(mut s, ui.engine.EV_DOWN, 190)
+    s.loading = false
+    s.damaged = true
+    assert !pointer(mut s, ui.engine.EV_DOWN, 190)
+    s.damaged = false
+    s.query = "A"
+    assert !pointer(mut s, ui.engine.EV_DOWN, 190)
+    s.query = ""
+    s.page = 4
+    assert !pointer(mut s, ui.engine.EV_DOWN, 190)
+}
+
+test "custom order retains hidden and missing keys and appends discoveries after reload" {
+    provide { MacApps } {
+        let s = drag_fixture()
+        s.hidden.push(s.apps[1].clone())
+        refilter(mut s)
+        s.dirty = false
+        assert pointer(mut s, ui.engine.EV_DOWN, 410)
+        assert pointer(mut s, ui.engine.EV_UP, 190)
+        assert s.hits[0].name == "C" && s.hits[1].name == "A" && s.save
+        saved(mut s, true)
+        publish(mut s, [app("a", "/New.app", "Z"), app("new", "/New2.app", "AA")], false)
+        assert s.hits[0].name == "Z" && s.order.len() == 6
+        let data = encode_settings(s)
+        let copy = launcher()
+        assert decode_settings(mut copy, data)
+        MacApps.release(data)
+        publish(mut copy, [app("c", "/C.app", "C"), app("b", "/B.app", "B"), app("A", "/A.app", "A")], false)
+        assert copy.hidden.len() == 1 && copy.hits[0].name == "C" && copy.hits.len() == 2
+        publish(mut copy, [app("new", "/New2.app", "AA")], true)
+        assert copy.order.len() == 6 && copy.hits.len() == 2
+        switch_page(mut copy, 2)
+        unhide(mut copy, 0)
+        switch_page(mut copy, 0)
+        assert copy.hits[1].name == "B" && copy.hits[2].name == "A"
+    }
+}
+
+test "command paging respects bounds and leaves modified arrows to the field" {
+    let s = drag_fixture()
+    let right = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1, a: 0xf703, b: 0, t_ns: 1 }
+    grid_navigate(mut s, right)
+    assert s.first == 1 && s.selected == 2
+    grid_navigate(mut s, right)
+    grid_navigate(mut s, right)
+    assert s.first == 2 && s.selected == 4
+    grid_navigate(mut s, ui.engine.HostEvent { a: 0xf702, ..right })
+    assert s.first == 1 && !s.request
+    assert !grid_key(s, ui.engine.HostEvent { mods: 3, ..right })
+}
+
+test "duplicate order records cannot replace existing preferences" {
+    provide { MacApps } {
+        let s = drag_fixture()
+        s.order.push("id:a")
+        s.order.push("id:a")
+        let data = encode_settings(s)
+        let copy = launcher()
+        copy.order.push("id:b")
+        copy.hidden.push(app("B", "/B.app", "B"))
+        assert !decode_settings(mut copy, data)
+        MacApps.release(data)
+        assert copy.order.len() == 1 && copy.order[0] == "id:b" && copy.hidden.len() == 1
+    }
+}
+
+test "left edge, return and scroll during drag, text cancellation" {
+    let s = drag_fixture()
+    turn(mut s, 1)
+    s.dirty = false
+    step_slide(mut s, 1, true)
+    assert pointer(mut s, ui.engine.EV_DOWN, 410)
+    assert pointer(mut s, ui.engine.EV_MOVE, 4)
+    assert pointer(mut s, ui.engine.EV_SCROLL, 0)
+    assert drag_event(mut s, ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: 13, b: 0, t_ns: 1 }, 600.0, 400.0, 200)
+    assert s.first == 1 && !s.request
+    edge_tick(mut s, 500000000)
+    assert s.first == 0
+    assert !pointer(mut s, ui.engine.EV_TEXT, 1)
+    assert pointer(mut s, ui.engine.EV_UP, 190)
+    assert !s.request && !s.closing && !s.save && s.first == 1
+}
+
+test "command turn and click in one poll cannot start an unseen app" {
+    let s = drag_fixture()
+    s.dirty = false
+    grid_navigate(mut s, ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1, a: 0xf703, b: 0, t_ns: 1 })
+    assert s.first == 1 && s.dirty
+    assert pointer(mut s, ui.engine.EV_DOWN, 190)
+    assert pointer(mut s, ui.engine.EV_UP, 190)
+    assert !s.request && !s.closing && !s.drag.pressed
+}
+
+test "a press during slide stays suppressed across the final frame only" {
+    let s = drag_fixture()
+    turn(mut s, 1)
+    s.dirty = false
+    step_slide(mut s, 1, false)
+    assert s.slide != 0
+    assert pointer(mut s, ui.engine.EV_DOWN, 190)
+    step_slide(mut s, 150000001, false)
+    assert pointer(mut s, ui.engine.EV_UP, 190)
+    assert !s.request && !s.closing
+    assert pointer(mut s, ui.engine.EV_DOWN, 410)
+    assert pointer(mut s, ui.engine.EV_UP, 410)
+    assert s.request && s.selected == 3
+}
+
+priv fn pending_drop() -> Launcher {
+    let s = drag_fixture()
+    turn(mut s, 1)
+    s.dirty = false
+    step_slide(mut s, 1, true)
+    assert pointer(mut s, ui.engine.EV_DOWN, 190)
+    assert pointer(mut s, ui.engine.EV_UP, 410)
+    assert s.editing_order && s.before_selected == 2 && s.before_first == 1
+    s
+}
+
+test "failed drop respects a new single-result search" {
+    let s = pending_drop()
+    s.query = "A"
+    refilter(mut s)
+    saved(mut s, false)
+    assert s.write_error && s.order.is_empty() && s.query == "A" && s.hits.len() == 1
+    assert s.selected == 0 && s.first == 0 && s.hits[0].name == "A"
+}
+
+test "failed drop recomputes the original selection page after resize" {
+    let s = pending_drop()
+    fit_desktop(mut s, 1200.0, 900.0)
+    saved(mut s, false)
+    assert s.selected == 2 && s.first == page_row(s) && s.first == 0
+}
+
+test "failed drop keeps the active dialog list in bounds" {
+    let s = pending_drop()
+    switch_page(mut s, 2)
+    saved(mut s, false)
+    assert s.page == 2 && s.hits.is_empty() && s.first == 0 && s.selected == 0
+}
+
+test "context waits for the reordered grid to be painted" {
+    let scene = ui.Scene.open<Action>(512, 600.0, 400.0)
+    defer scene.close()
+    let s = pending_drop()
+    saved(mut s, true)
+    assert s.dirty && s.slide == 0 && s.selected == 3
+    ui.dispatch(mut scene, mut s, Action.Context { index: 2 })
+    assert s.page == 0 && s.selected == 3
+    s.dirty = false
+    ui.dispatch(mut scene, mut s, Action.Context { index: 2 })
+    assert s.page == 4 && s.selected == 2 && s.hits[2].name == "D"
+}
+
+test "context waits for the page slide to finish" {
+    let scene = ui.Scene.open<Action>(512, 600.0, 400.0)
+    defer scene.close()
+    let s = drag_fixture()
+    turn(mut s, 1)
+    step_slide(mut s, 1, false)
+    s.dirty = false
+    assert s.slide != 0 && s.selected == 2
+    ui.dispatch(mut scene, mut s, Action.Context { index: 3 })
+    assert s.page == 0 && s.selected == 2
+    step_slide(mut s, 150000001, false)
+    ui.dispatch(mut scene, mut s, Action.Context { index: 3 })
+    assert s.page == 4 && s.selected == 3 && s.hits[3].name == "D"
+}
