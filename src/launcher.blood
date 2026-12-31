@@ -2,6 +2,8 @@ namespace bloodpad
 
 pub enum Action {
     Focus
+    Rename { value: str }
+    NameFocus
     Query { value: str }
     Pick { index: u64 }
     Turn { number: u64 }
@@ -16,6 +18,7 @@ pub enum Action {
     Refresh
     ToggleRefresh
     ToggleIcon
+    ToggleTiles
     Shortcut { choice: u32 }
     Automatic
     Check
@@ -27,6 +30,14 @@ pub enum Action {
 }
 
 pub struct Launcher {
+    extensions: std.Vec<ExtraRecord>
+    palette: std.Vec<u8>
+    groups: std.Vec<Folder>
+    before_groups: std.Vec<Folder>
+    before_folder: str = ""
+    folder: str = ""
+    naming: bool = false
+    desktop_key: str = ""
     symbols: std.Vec<ui.ImageId>
     wallpaper: ui.ImageId
     panel_rows: u64 = 0
@@ -44,6 +55,7 @@ pub struct Launcher {
     page: u32 = 0
     refresh_button: bool = true
     classic: bool = false
+    blood_tiles: bool = false
     apply_icon: bool = true
     icon_error: bool = false
     hotkey: u32 = 0
@@ -91,7 +103,7 @@ pub struct Launcher {
 }
 
 pub fn launcher() -> Launcher {
-    Launcher { order: std.Vec.new<str>(), before_order: std.Vec.new<str>(), symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
+    Launcher { extensions: std.Vec.new<ExtraRecord>(), palette: std.Vec.new<u8>(), groups: std.Vec.new<Folder>(), before_groups: std.Vec.new<Folder>(), order: std.Vec.new<str>(), before_order: std.Vec.new<str>(), symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
 }
 
 pub fn refilter(mut s: Launcher) {
@@ -99,6 +111,14 @@ pub fn refilter(mut s: Launcher) {
     let hidden = std.Vec.new<str>()
     for row in s.hidden { hidden.push(row.key.clone()) }
     if s.page == 2 { s.hits = s.hidden.clone() }
+    else if s.folder.len > 0 {
+        s.hits = members(s, s.folder)
+        if s.hits.is_empty() {
+            s.folder = ""
+            s.naming = false
+            s.hits = search(ordered_apps(s), hidden, s.query)
+        }
+    }
     else if !s.order.is_empty() && s.query.len == 0 { s.hits = search(ordered_apps(s), hidden, s.query) }
     else { s.hits = search(s.apps, hidden, s.query) }
     reset_motion(mut s)
@@ -111,6 +131,8 @@ pub fn refilter(mut s: Launcher) {
 pub fn navigate(mut s: Launcher, code: i32) {
     let n = s.hits.len()
     if code == 27 {
+        if s.drag.pressed { cancel_drag(mut s); return }
+        if s.page == 0 && s.folder.len > 0 { leave_folder(mut s); return }
         if s.page == 0 { s.closing = true } else { back(mut s) }
         return
     }
@@ -118,7 +140,7 @@ pub fn navigate(mut s: Launcher, code: i32) {
     if n == 0 || s.pending || s.request { return }
     let i = s.selected
     let cols = s.columns
-    if code == 13 && s.page == 0 { s.request = true }
+    if code == 13 && s.page == 0 { activate_tile(mut s); return }
     if code == 0xf700 && i >= cols { s.selected -= cols }
     if code == 0xf701 && (i / cols + 1) * cols < n { s.selected = std.num.min(i + cols, n - 1) }
     if code == 0xf702 && i > 0 { s.selected -= 1 }
@@ -243,7 +265,7 @@ pub fn status_text(s: Launcher) -> str {
     if s.damaged { return "Einstellungen beschädigt oder unlesbar. Datei bleibt unverändert." }
     if s.write_error { return "Einstellungen konnten nicht gespeichert werden." }
     if s.conflict { return "Kürzel nicht verfügbar. Bitte ein anderes wählen." }
-    if s.icon_error { return "App-Symbol konnte nicht geladen werden." }
+    if s.icon_error { return "Dock-Symbol konnte nicht geladen werden." }
     if s.pending { return "App wird geöffnet …" }
     if s.failed { return "Diese App konnte nicht geöffnet werden." }
     if s.loading { return "Apps werden eingelesen …" }
@@ -270,8 +292,18 @@ impl ui.App<Action> for Launcher {
         v.stack("pad", ui.Box { h: .Fill, style: bg }) { mut v =>
             v.image("sky", ui.Size.new(w, h), s.wallpaper)
             v.col("content", ui.Box { h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-                if s.page == 0 { desktop(s, mut v, hint) }
-                else { settings_view(s, mut v, hint) }
+                if s.page == 2 {
+                    let behind = s.clone()
+                    switch_page(mut behind, 1)
+                    desktop(behind, mut v, hint)
+                } else { desktop(s, mut v, hint) }
+            }
+            if s.page != 0 {
+                let shade = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.48)) })
+                v.col("overlay", ui.Box { h: .Fixed(h), w: .Fixed(w), align: .Center, justify: .Center, style: shade }) { mut v =>
+                    settings_view(s, mut v, hint)
+                }
+                v.on_click(.Done)
             }
             if s.drag.active { lifted_icon(s, mut v) }
         }
@@ -280,9 +312,17 @@ impl ui.App<Action> for Launcher {
 
     fn on(mut s: Launcher, msg: Action, mut cmds: ui.Cmds<Action>) {
         match msg {
-            .Focus => focus_query(mut cmds)
+            .NameFocus => { if s.page == 0 && s.folder.len > 0 { s.naming = true } }
+            .Rename { value } => {
+                if s.page == 0 && s.folder.len > 0 {
+                    s.naming = true
+                    rename_folder(mut s, value)
+                }
+            }
+            .Focus => { if s.page == 0 && s.folder.len == 0 { focus_query(mut cmds) } }
             .Close => {
-                if s.page == 0 { s.closing = true } else { back(mut s); if s.page == 0 { focus_query(mut cmds) } }
+                navigate(mut s, 27)
+                if s.page == 0 && !s.closing { focus_query(mut cmds) }
             }
             .Back => {
                 back(mut s)
@@ -300,7 +340,7 @@ impl ui.App<Action> for Launcher {
             .Context { index } => {
                 if s.page == 0 && !s.dirty && s.slide == 0 && index < s.hits.len() && !s.pending {
                     s.selected = index
-                    s.page = 4
+                    if !s.hits[index].key.starts_with("folder:") { switch_page(mut s, 4) }
                 }
             }
             .Hide => {
@@ -310,6 +350,7 @@ impl ui.App<Action> for Launcher {
             .Restore { index } => unhide(mut s, index)
             .Refresh => { if !s.loading { s.refresh = true } }
             .ToggleRefresh => { s.refresh_button = !s.refresh_button; s.save = true }
+            .ToggleTiles => { s.blood_tiles = !s.blood_tiles; s.dirty = true; s.save = true }
             .ToggleIcon => { s.classic = !s.classic; s.apply_icon = true; s.save = true }
             .Shortcut { choice } => { s.conflict = false; s.hotkey = choice; s.save = true }
             .Automatic => { s.daily = !s.daily; s.save = true }
@@ -317,17 +358,20 @@ impl ui.App<Action> for Launcher {
             .Release => s.open_page = true
             .Quit => s.quit = true
             .Query { value } => {
+                if s.page != 0 || s.folder.len > 0 { return }
                 s.query = value.clone()
                 refilter(mut s)
             }
             .Turn { number } => {
+                if s.page != 0 { return }
+                s.naming = false
                 turn(mut s, number)
                 focus_query(mut cmds)
             }
             .Pick { index } => {
                 if s.page == 0 && !s.dirty && s.slide == 0 && index < s.hits.len() && !s.pending {
                     s.selected = index
-                    s.request = true
+                    activate_tile(mut s)
                 }
             }
         }
@@ -344,7 +388,11 @@ pub fn back(mut s: Launcher) {
 pub fn switch_page(mut s: Launcher, target: u32) {
     cancel_drag(mut s)
     if target == s.page { return }
+    reset_motion(mut s)
     let was_hidden = s.page == 2
+    if target == 2 {
+        s.desktop_key = if s.selected < s.hits.len() { s.hits[s.selected].key.clone() } else { "" }
+    }
     if was_hidden && s.saved_columns > 0 {
         s.columns = s.saved_columns
         s.lines = s.saved_lines
@@ -358,6 +406,10 @@ pub fn switch_page(mut s: Launcher, target: u32) {
     }
     s.page = target
     if was_hidden || target == 2 { refilter(mut s) }
+    if was_hidden {
+        let key = s.desktop_key.clone()
+        select_key(mut s, key)
+    }
 }
 
 // One rollback point for all edits delivered in the same event batch.
@@ -371,6 +423,7 @@ priv fn remember_hidden(mut s: Launcher) {
 
 pub fn hide_current(mut s: Launcher) {
     if s.page != 4 || s.selected >= s.hits.len() || s.damaged { return }
+    if s.hits[s.selected].key.starts_with("folder:") { return }
     remember_hidden(mut s)
     s.hidden.push(s.hits[s.selected].clone())
     s.page = 0
@@ -396,7 +449,7 @@ pub fn publish(mut s: Launcher, raw: [App], failed: bool) {
     s.apps = catalog(raw)
     if !failed && !s.damaged && !s.order.is_empty() {
         let old = s.order.len()
-        for row in s.apps { append_key(mut s.order, row.key) }
+        for row in s.apps { if !grouped(s.groups, row.key) { append_key(mut s.order, row.key) } }
         if old != s.order.len() { s.save = true }
     }
     for i in 0..s.hidden.len() {

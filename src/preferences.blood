@@ -1,5 +1,11 @@
 namespace bloodpad
 
+pub struct ExtraRecord {
+    tag: str
+    field: str
+    value: str
+}
+
 priv fn decimal(text: str) -> Option<u64> {
     if text.len == 0 || text.len > 16 { return .None }
     let n: u64 = 0
@@ -64,18 +70,28 @@ pub fn encode_settings(s: Launcher) -> std.ffi.Ptr<()> needs { MacApps } {
     flags.push(if s.classic { "1" } else { "0" })
     flags.push(if s.daily { "1" } else { "0" })
     flags.push(if s.hotkey == 1 { "1" } else if s.hotkey == 2 { "2" } else { "0" })
-    record(data, if s.order.is_empty() { "BloodPad1" } else { "BloodPad2" }, flags, s.epoch)
+    record(data, if !s.groups.is_empty() { "BloodPad3" } else if s.order.is_empty() { "BloodPad1" } else { "BloodPad2" }, flags, s.epoch)
     record(data, s.stamp, s.result, s.notes)
     for row in s.hidden { record(data, row.bundle_id, row.path, row.name) }
     for key in s.order { record(data, "order", "", key) }
+    for group in s.groups {
+        record(data, "folder", group.key, group.title)
+        for key in group.members { record(data, "member", group.key, key) }
+    }
+    if s.blood_tiles { record(data, "tile-style", "v1", "blood") }
+    for extra in s.extensions { record(data, extra.tag, extra.field, extra.value) }
     data
+}
+
+priv fn app_key(key: str) -> bool {
+    (key.starts_with("id:") && key.len > 3) || key.starts_with("path:/")
 }
 
 pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { MacApps } {
     let count = MacApps.count(data)
     if count == 0 { return true }
     let version = field_text(data, 0, 0)
-    if count < 2 || (version != "BloodPad1" && version != "BloodPad2") { return false }
+    if count < 2 || (version != "BloodPad1" && version != "BloodPad2" && version != "BloodPad3") { return false }
     let flags = field_text(data, 0, 1)
     let f = std.bytes.of_str(flags)
     if f.len() != 4 || f[3] < '0' || f[3] > '2' { return false }
@@ -86,11 +102,42 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
     let .Some(last) = decimal(epoch) else { return false }
     let hidden = std.Vec.new<App>()
     let order = std.Vec.new<str>()
+    let blood_tiles = false
+    let extras = std.Vec.new<ExtraRecord>()
+    let groups = std.Vec.new<Folder>()
+    let folders = std.Vec.new<str>()
     for i in 2u64..count {
-        if version == "BloodPad2" && field_text(data, i, 1).len == 0 {
+        let middle = field_text(data, i, 1)
+        let tag = field_text(data, i, 0)
+        if !middle.starts_with("/") && tag != "order" && tag != "folder" && tag != "member" && tag.len > 0 {
+            let value = field_text(data, i, 2)
+            if tag == "tile-style" && middle == "v1" && value == "blood" {
+                blood_tiles = true
+            } else {
+                extras.push(ExtraRecord { tag: tag.clone(), field: middle.clone(), value: move value })
+            }
+            continue
+        }
+        if version == "BloodPad3" && middle.starts_with("folder:") {
+            let value = field_text(data, i, 2)
+            if !contains_key(order, middle) || value.len == 0 { return false }
+            if tag == "folder" {
+                if contains_key(folders, middle) { return false }
+                folders.push(middle.clone())
+                groups.push(Folder { key: middle.clone(), title: value.clone(), members: std.Vec.new<str>() })
+            } else if tag == "member" {
+                if groups.is_empty() || !app_key(value) || grouped(groups, value) || contains_key(order, value) { return false }
+                let index = groups.len() - 1
+                if groups[index].key != middle { return false }
+                groups[index].members.push(value.clone())
+            } else { return false }
+            continue
+        }
+        if !groups.is_empty() { return false }
+        if version != "BloodPad1" && middle.len == 0 {
             let key = field_text(data, i, 2)
             if field_text(data, i, 0) != "order" || contains_key(order, key) { return false }
-            if !(key.starts_with("id:") && key.len > 3) && !key.starts_with("path:/") { return false }
+            if !app_key(key) && !(version == "BloodPad3" && key.starts_with("folder:") && key.len > 7) { return false }
             order.push(move key)
             continue
         }
@@ -100,7 +147,15 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
         for other in hidden { if other.key == row.key { return false } }
         hidden.push(move row)
     }
-    if version == "BloodPad2" && order.is_empty() { return false }
+    if version != "BloodPad1" && order.is_empty() { return false }
+    if version == "BloodPad3" && groups.is_empty() { return false }
+    for key in order {
+        if key.starts_with("folder:") && !contains_key(folders, key) { return false }
+    }
+    for group in groups { if group.members.len() < 2 { return false } }
+    s.blood_tiles = blood_tiles
+    s.extensions = move extras
+    s.groups = move groups
     s.order = move order
     s.hidden = move hidden
     s.refresh_button = f[0] == '1'
@@ -194,6 +249,8 @@ pub fn saved(mut s: Launcher, ok: bool) {
     if s.editing_order {
         if !ok {
             s.order = s.before_order.clone()
+            s.groups = s.before_groups.clone()
+            if s.page == 0 && s.query.len == 0 { s.folder = s.before_folder.clone() }
             refilter(mut s)
             // The old row belongs to the old grid. Keep refilter's safe
             // selection for searches, dialogs and missing results.
@@ -202,6 +259,7 @@ pub fn saved(mut s: Launcher, ok: bool) {
                 s.first = page_row(s)
             }
         }
+        s.before_groups.clear()
         s.before_order.clear()
         s.editing_order = false
     }

@@ -12,6 +12,9 @@ pub struct GridDrag {
     y: f32 = 0.0
     edge: i32 = 0
     since: u64 = 0
+    center: bool = false
+    armed: bool = false
+    entered: u64 = 0
     locked: bool = false
 }
 
@@ -19,37 +22,53 @@ pub struct GridDrag {
 priv fn commit_drag(mut s: Launcher) {
     let a = s.drag.source
     let b = s.drag.target
-    s.before_order = s.order.clone()
-    s.before_selected = s.drag.selection
-    s.before_first = s.drag.origin
-    s.editing_order = true
-    for row in s.apps { append_key(mut s.order, row.key) }
-    for row in s.hidden { append_key(mut s.order, row.key) }
-    let slot: u64 = 0
-    for i in 0..s.order.len() {
-        if slot >= s.hits.len() { break }
-        if s.order[i] != s.hits[slot].key { continue }
-        if slot == b { s.order[i] = s.hits[a].key.clone() }
-        else if a <= slot && slot < b { s.order[i] = s.hits[slot + 1].key.clone() }
-        else if b < slot && slot <= a { s.order[i] = s.hits[slot - 1].key.clone() }
-        slot += 1
+    remember_order(mut s)
+    if s.folder.len == 0 { rotate_slots(mut s.order, s.hits, a, b) }
+    else {
+        for i in 0..s.groups.len() {
+            if s.groups[i].key == s.folder { rotate_slots(mut s.groups[i].members, s.hits, a, b) }
+        }
     }
     s.drag = GridDrag {}
     refilter(mut s)
     s.selected = b
     s.first = page_row(s)
-    s.save = true
+}
+
+priv fn rotate_slots(mut keys: std.Vec<str>, hits: [App], a: u64, b: u64) {
+    let slot: u64 = 0
+    for i in 0..keys.len() {
+        if slot >= hits.len() { break }
+        if keys[i] != hits[slot].key { continue }
+        if slot == b { keys[i] = hits[a].key.clone() }
+        else if a <= slot && slot < b { keys[i] = hits[slot + 1].key.clone() }
+        else if b < slot && slot <= a { keys[i] = hits[slot - 1].key.clone() }
+        slot += 1
+    }
 }
 
 pub fn ordered_apps(s: Launcher) -> std.Vec<App> {
     let rows = std.Vec.new<App>()
     for key in s.order {
+        if key.starts_with("folder:") {
+            let contents = members(s, key)
+            if !contents.is_empty() {
+                for group in s.groups {
+                    if group.key == key {
+                        let tile = app("", "", group.title)
+                        tile.key = key.clone()
+                        rows.push(move tile)
+                    }
+                }
+            }
+            continue
+        }
         for row in s.apps {
             if key == row.key { rows.push(row.clone()); break }
         }
     }
     for row in s.apps {
-        if !contains_key(s.order, row.key) { rows.push(row.clone()) }
+        if !contains_key(s.order, row.key) && !grouped(s.groups, row.key) { rows.push(row.clone()) }
     }
     rows
 }
@@ -87,6 +106,9 @@ priv fn grid_slot(s: Launcher, w: f32, h: f32, x: f32, y: f32, dropping: bool) -
 }
 
 pub fn edge_tick(mut s: Launcher, now: u64) {
+    if s.drag.active && s.drag.center && now >= s.drag.entered && now - s.drag.entered >= 450000000 {
+        s.drag.armed = true
+    }
     if !s.drag.active || s.drag.locked || s.drag.edge == 0 { return }
     if now < s.drag.since || now - s.drag.since < 400000000 { return }
     s.drag.locked = true
@@ -107,12 +129,27 @@ priv fn track_drag(mut s: Launcher, w: f32, h: f32, x: f32, y: f32, now: u64) {
     }
     s.drag.x = x
     s.drag.y = y
+    let old = s.drag.target
     s.drag.target = grid_slot(s, w, h, x, y, true)
     let edge: i32 = 0
     if x >= 0.0 && x < w && y >= 0.0 && y < h {
         if x < 36.0 { edge = -1 }
         else if x >= w - 36.0 { edge = 1 }
     }
+    let index = grid_slot(s, w, h, x, y, false)
+    let center = false
+    if edge == 0 && s.folder.len == 0 && index < s.hits.len() && index != s.drag.source &&
+        !s.hits[s.drag.source].key.starts_with("folder:") {
+        let g = desktop_layout(s, w, h)
+        let dx = x - (w - g.span) * 0.5 - ((index % s.columns).to_f32() + 0.5) * g.pitch
+        let dy = y - g.margin - g.band - ((index / s.columns - s.first).to_f32() + 0.5) * g.row + 11.5
+        center = dx * dx + dy * dy <= g.icon * g.icon * 0.12
+    }
+    if !center || !s.drag.center || old != index {
+        s.drag.entered = now
+        s.drag.armed = false
+    }
+    s.drag.center = center
     if edge != s.drag.edge {
         s.drag.edge = edge
         s.drag.since = now
@@ -160,8 +197,13 @@ pub fn drag_event(mut s: Launcher, ev: ui.engine.HostEvent, w: f32, h: f32, now:
     if !up { return true }
     if !s.drag.active && grid_slot(s, w, h, x, y, false) == s.drag.source {
         s.selected = s.drag.source
-        s.request = true
         s.drag = GridDrag {}
+        activate_tile(mut s)
+    } else if s.drag.active && s.folder.len > 0 && x >= 0.0 && x < w && y >= 0.0 && y < h &&
+        (x < w * 0.06 || x > w * 0.94 || y < 24.0 || y > h - 24.0) {
+        extract_member(mut s)
+    } else if s.drag.active && s.drag.armed {
+        group_drop(mut s)
     } else if s.drag.active && s.drag.target < s.hits.len() && s.drag.target != s.drag.source {
         commit_drag(mut s)
     } else {

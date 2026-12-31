@@ -1,10 +1,18 @@
 # BloodPad
 
-BloodPad zeigt Apps in einem rahmenlosen Blood-UI-Panel am Mauszeiger. Direkt tippen, mit Pfeiltasten auswählen und mit Return oder Klick öffnen. Im Hauptgitter blättern horizontale oder vertikale Trackpad-Gesten, das Mausrad und die Punkte unter dem Raster seitenweise. Die Pfeiltasten wechseln am Seitenrand mit der Auswahl weiter. In den Einstellungen bleiben ausgeblendete Apps zeilenweise scrollbar. Escape oder ein Klick auf den Hintergrund blendet das Panel aus. Dock-Symbol oder das gewählte globale Kürzel öffnen dasselbe Fenster erneut. Unter ⚙ stehen Aus, ⌃⌥B und ⌃⌥P zur Wahl. Standard ist Aus. Zum vollständigen Beenden in den Einstellungen „BloodPad beenden“ wählen.
+BloodPad zeigt Apps in einem rahmenlosen Blood-UI-Panel am Mauszeiger. Direkt tippen, mit Pfeiltasten auswählen und mit Return oder Klick öffnen. Im Hauptgitter blättern horizontale oder vertikale Trackpad-Gesten, das Mausrad und die Punkte unter dem Raster seitenweise. Die Pfeiltasten wechseln am Seitenrand mit der Auswahl weiter. In den Einstellungen bleiben ausgeblendete Apps zeilenweise scrollbar. Escape oder ein Klick auf den Hintergrund blendet das Panel aus. Das Dock-Symbol zeigt und verbirgt dasselbe Fenster. Das gewählte globale Kürzel öffnet es. Beim Wechsel in eine andere App, auch per ⌘Tab, verschwindet BloodPad. Unter ⚙ stehen Aus, ⌃⌥B und ⌃⌥P zur Wahl. Standard ist Aus. Zum vollständigen Beenden in den Einstellungen „BloodPad beenden“ wählen.
+
+Mit ⌘, oder dem Zahnrad öffnest du die Einstellungen über dem gedimmten Raster. Über × oder Escape kehrst du zur bisherigen Seite und Suche zurück. Escape beendet zuerst einen laufenden Ziehvorgang, danach das offene Popup, den Ordner und zuletzt BloodPad als sichtbares Panel.
+
+## Ordner und Reihenfolge
+
+Ziehe bei leerer Suche eine App in die Mitte einer anderen. Halte sie dort etwa 0,45 Sekunden, bis die Kachel heller wird, und lasse los. So erstellst du einen Ordner oder fügst einem vorhandenen Ordner eine App hinzu. Schnelles Ablegen sortiert weiter um. Öffne den Ordner per Klick oder Return. Klicke zum Umbenennen in den Titel. Die Apps im Ordner lassen sich wie im Raster öffnen, umsortieren und seitenweise durchblättern. Ziehe eine App zum Herausnehmen über die abgerundete Fläche bis an den Fensterrand und lasse innerhalb des Fensters los. Bleibt ein Mitglied übrig, löst sich der Ordner auf.
+
+Die Suche zeigt einzelne Apps auch aus Ordnern. Ausgeblendete oder vorübergehend fehlende Mitglieder behalten ihre Zuordnung. Ohne sichtbare Mitglieder verschwindet die Kachel bis zur Rückkehr einer App. Ordner sind lokale Gruppen. App-Dateien bleiben unverändert.
 
 Bei leerer Suche wechseln ⌘← und ⌘→ ganze Seiten. Zum Sortieren ein Symbol ziehen und auf der gewünschten Rasterposition loslassen. Am linken oder rechten Fensterrand kurz halten, für einen weiteren Seitenwechsel den Rand verlassen und erneut ansteuern. Escape bricht das Ziehen ab. Die Reihenfolge bleibt lokal gespeichert. BloodPad liest ältere Einstellungen weiterhin. Nach dem ersten gespeicherten Sortieren können ältere Versionen die neue Einstellungsdatei nicht lesen.
 
-Rechtsklick auf eine Kachel und „Aus BloodPad ausblenden“ entfernen die App aus der Suche. Unter Einstellungen → Ausgeblendete Apps genügt ein Klick auf „Einblenden“. Die Auswahl von Ruby oder Classic ändert das Laufzeitsymbol. Die signierte App behält Ruby als Finder-Symbol. Die Schaltfläche ↻ kann ausgeblendet werden. „Apps neu einlesen“ in den Einstellungen bleibt verfügbar.
+Rechtsklick auf eine Kachel und „Aus BloodPad ausblenden“ entfernen die App aus der Suche. Unter Einstellungen → Ausgeblendete Apps genügt ein Klick auf „Einblenden“. Unter „Darstellung“ wechselt „App-Symbole“ zwischen Normal und Blood. Blood zeigt weiße Initialen auf roten Kacheln im Raster, in der Suche und in Ordnern. Die Auswahl von Ruby oder Classic ändert unabhängig davon das Dock-Symbol. Die signierte App behält Ruby als Finder-Symbol. Die Schaltfläche ↻ kann ausgeblendet werden. „Apps neu einlesen“ in den Einstellungen bleibt verfügbar.
 
 ## Lokal bauen und prüfen
 
@@ -59,6 +67,12 @@ Die Fenster- und Ereignisschleife in `src/main.blood` startet pro Wurzel (/Appli
 `src/preferences.blood` schreibt Schalter, letzte Prüfung und ausgeblendete Apps unabhängig vom Scan in eine versionierte Liste. bp_records und bp_add bauen Datensätze mit je drei UTF-8-Feldern auf. bp_save schreibt atomar, bp_load liefert die mit bp_release freizugebenden Daten. Der leere Speicherpfad wählt ~/Library/Application Support/BloodPad/settings.plist. Bei Schreibfehlern nimmt BloodPad Änderungen an der Ausblendliste zurück und warnt. Bei Kürzelkonflikten bleibt das Kürzel ausgeschaltet und kann erneut gewählt werden. Bei Lesefehlern sperrt BloodPad das Speichern und zeigt eine Warnung. Vor einer manuellen Reparatur die Datei sichern. Der Katalog wird beim Start neu aufgebaut. Fehler beim erneuten Scan lassen den letzten Katalog bestehen.
 
 bp_badge setzt das Laufzeitsymbol. bp_front liefert die Prozess-ID für die Fokusübergabe. bp_info und bp_seconds liefern Version und Zeit. Feld 5 von bp_info meldet über NSWorkspace, ob macOS reduzierte Bewegung vorgibt. bp_check und bp_checked starten und lesen die asynchrone Prüfung. Ohne bestätigte Quelle meldet sie das lokal und erzeugt keinen Netzverkehr. Die tägliche Prüfung ist standardmäßig aus und läuft nur im geöffneten Prozess. Für eine künftige Veröffentlichung ist ein HTTPS-Endpunkt im Info.plist-Schlüssel BloodPadReleaseSource vorgesehen. Er muss ein einzelnes JSON-Objekt mit tag_name, draft, prerelease, html_url und optional body liefern. Nur stabile numerische Versionen mit zwei oder drei Teilen und optionalem v-Präfix zählen. bp_release_page öffnet erst nach Klick eine HTTPS-Seite desselben Hosts. Keine automatische Installation.
+
+## Fenster und Speicherung
+
+Die AppKit-Brücke registriert mit bp_panel den öffentlichen Reopen-Apple-Event, lokale Tastaturereignisse für Escape und ⌘, sowie Benachrichtigungen für App-Wechsel. bp_event liefert die Ereignisse in Reihenfolge. bp_previous und bp_active unterstützen die Fokusübergabe. bp_colors liest Systemfarben für die dunkle Darstellung. Es werden keine globalen Tastenmonitore installiert.
+
+BloodPad3 speichert Ordner als eigene Schlüssel im Raster und geordnete Mitgliedsschlüssel in der gleichen atomaren Datei. BloodPad1 und BloodPad2 bleiben lesbar. Blood ergänzt nur den Erweiterungseintrag `tile-style / v1 / blood`. Normal entfernt diesen Eintrag. Die Formatversion bleibt dabei gleich. Fehlende Schlüssel und unbekannte Erweiterungsdatensätze bleiben erhalten. Bei widersprüchlicher Gruppierung oder unbekannter Dateiversion bleibt die Datei schreibgeschützt.
 
 ## Seitenwechsel
 

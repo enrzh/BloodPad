@@ -94,9 +94,53 @@ static void checkSymbols(void) {
     }
 }
 
+extern int BPPanelKey(BOOL, BOOL, BOOL, NSUInteger, NSUInteger);
+// Exercise the real event handlers without registering observers or opening windows.
+@interface BPTestInput : NSObject
+@property(nonatomic) BOOL hasMarkedText;
+@end
+@implementation BPTestInput
+@end
+
+@interface BPTestPanel : NSObject
+@property(nonatomic, strong) BPTestInput *firstResponder;
+@end
+@implementation BPTestPanel
+- (BOOL)isVisible { return YES; }
+@end
+
+@interface BPPanelEvents : NSObject
+@property(nonatomic, weak) NSWindow *panel;
+- (NSEvent *)filterKey:(NSEvent *)event active:(BOOL)active keyWindow:(NSWindow *)keyWindow;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *queue;
+@property(nonatomic) BOOL shown;
+- (void)reopen:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply;
+- (void)resigned:(NSNotification *)note;
+@end
+
+static void checkCompositionEscape(void) {
+    BPPanelEvents *events = [BPPanelEvents new];
+    events.queue = [NSMutableArray array];
+    events.shown = YES;
+    BPTestPanel *panel = [BPTestPanel new];
+    panel.firstResponder = [BPTestInput new];
+    events.panel = (id)panel;
+    NSEvent *escape = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"\033"
+        charactersIgnoringModifiers:@"\033" isARepeat:NO keyCode:53];
+    CHECK(escape != nil);
+    panel.firstResponder.hasMarkedText = YES;
+    CHECK([events filterKey:escape active:YES keyWindow:(id)panel] == escape);
+    CHECK(events.queue.count == 0);
+    panel.firstResponder.hasMarkedText = NO;
+    CHECK([events filterKey:escape active:YES keyWindow:(id)panel] == nil);
+    CHECK([events.queue isEqual:@[@3]]);
+}
+
 int main(void) {
     @autoreleasepool {
         checkSymbols();
+        checkCompositionEscape();
         NSFileManager *fm = NSFileManager.defaultManager;
         NSString *root = [[fm.currentDirectoryPath stringByAppendingPathComponent:@".blood/build"] stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         CHECK([fm createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:NULL]);
@@ -224,6 +268,23 @@ int main(void) {
         CHECK([BPDisplayName(url, meta, @[@"de-DE"], @"Taschenrechner.app") isEqual:@"Taschenrechner"]);
         CHECK([fm removeItemAtPath:root error:NULL]);
         CHECK(!bp_scan(PATH(root)));
+        CHECK(BPPanelKey(YES, YES, YES, 53, 0) == 3);
+        CHECK(BPPanelKey(YES, YES, YES, 43, NSEventModifierFlagCommand) == 4);
+        CHECK(!BPPanelKey(YES, YES, YES, 48, NSEventModifierFlagCommand));
+        CHECK(!BPPanelKey(YES, NO, YES, 53, 0));
+        CHECK(!BPPanelKey(YES, YES, NO, 53, 0));
+        CHECK(!BPPanelKey(NO, YES, YES, 53, 0));
+        CHECK(!BPPanelKey(YES, YES, YES, 43, NSEventModifierFlagCommand | NSEventModifierFlagShift));
+        BPPanelEvents *panel = [BPPanelEvents new];
+        panel.queue = [NSMutableArray array];
+        panel.shown = YES;
+        [panel reopen:nil reply:nil];
+        [panel resigned:nil];
+        [panel resigned:nil];
+        [panel reopen:nil reply:nil];
+        [panel reopen:nil reply:nil];
+        CHECK(!panel.shown);
+        CHECK(([panel.queue isEqual:@[@1, @2, @1, @1]]));
         puts("BloodPad native tests passed");
     }
     return 0;

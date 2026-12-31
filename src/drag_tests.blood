@@ -249,3 +249,226 @@ test "context waits for the page slide to finish" {
     ui.dispatch(mut scene, mut s, Action.Context { index: 3 })
     assert s.page == 4 && s.selected == 3 && s.hits[3].name == "D"
 }
+
+test "stationary center dwell groups two tiles and persists through restart" {
+    provide { MacApps } {
+        let s = drag_fixture()
+        assert pointer(mut s, ui.engine.EV_DOWN, 190)
+        assert pointer(mut s, ui.engine.EV_MOVE, 410)
+        edge_tick(mut s, 600000000)
+        assert pointer(mut s, ui.engine.EV_UP, 410)
+        assert s.hits.len() == 4 && !s.request && s.save
+        let data = encode_settings(s)
+        let copy = launcher()
+        assert decode_settings(mut copy, data)
+        MacApps.release(data)
+        publish(mut copy, s.apps, false)
+        assert copy.hits.len() == 4
+        navigate(mut copy, 13)
+        assert !copy.request && copy.hits.len() == 2
+        navigate(mut copy, 27)
+        assert !copy.closing && copy.hits.len() == 4
+    }
+}
+
+test "hidden sidebar preserves desktop page and selection" {
+    let s = drag_fixture()
+    turn(mut s, 1)
+    navigate(mut s, 0xf703)
+    switch_page(mut s, 1)
+    switch_page(mut s, 2)
+    switch_page(mut s, 0)
+    assert s.selected == 3 && s.first == 1
+}
+
+test "overlay rejects stale search edits and tile clicks" {
+    let scene = ui.Scene.open<Action>(512, 600.0, 400.0)
+    defer scene.close()
+    let s = drag_fixture()
+    s.query = "B"
+    refilter(mut s)
+    switch_page(mut s, 1)
+    ui.dispatch(mut scene, mut s, Action.Query { value: "A" })
+    ui.dispatch(mut scene, mut s, Action.Pick { index: 0 })
+    assert s.query == "B" && !s.request && s.hits[0].name == "B"
+}
+
+test "dismissal cancels captured drag and late release" {
+    let s = drag_fixture()
+    assert pointer(mut s, ui.engine.EV_DOWN, 190)
+    assert pointer(mut s, ui.engine.EV_MOVE, 410)
+    dismissed(mut s)
+    assert !s.drag.pressed && !s.drag.active
+    assert pointer(mut s, ui.engine.EV_UP, 410)
+    assert !s.save && !s.request
+}
+
+priv fn dwell_drop(mut s: Launcher, from_x: i32, to_x: i32) {
+    s.dirty = false
+    assert pointer(mut s, ui.engine.EV_DOWN, from_x)
+    assert pointer(mut s, ui.engine.EV_MOVE, to_x)
+    edge_tick(mut s, 600000000)
+    assert pointer(mut s, ui.engine.EV_UP, to_x)
+}
+
+test "leaving the center disarms grouping even within same cell" {
+    let s = drag_fixture()
+    assert pointer(mut s, ui.engine.EV_DOWN, 190)
+    assert pointer(mut s, ui.engine.EV_MOVE, 410)
+    edge_tick(mut s, 600000000)
+    assert pointer(mut s, ui.engine.EV_MOVE, 490)
+    assert pointer(mut s, ui.engine.EV_UP, 410)
+    assert s.hits.len() == 5 && s.hits[1].key == "id:a"
+}
+
+test "failed folder creation restores order and selection" {
+    let s = drag_fixture()
+    s.selected = 1
+    dwell_drop(mut s, 190, 410)
+    assert s.hits.len() == 4 && s.editing_order
+    saved(mut s, false)
+    assert s.write_error && s.hits.len() == 5 && s.selected == 1
+    assert s.order.is_empty() && s.hits[0].key == "id:a"
+}
+
+test "folder additions page independently and search returns actual apps" {
+    let s = drag_fixture()
+    dwell_drop(mut s, 190, 410)
+    saved(mut s, true)
+    dwell_drop(mut s, 410, 190)
+    saved(mut s, true)
+    assert s.hits.len() == 3 && !s.request
+    s.query = "B"
+    refilter(mut s)
+    assert s.hits.len() == 1 && s.hits[0].key == "id:b"
+    s.query = ""
+    refilter(mut s)
+    navigate(mut s, 13)
+    assert !s.request && s.hits.len() == 3 && page_count(s) == 2
+    turn(mut s, 1)
+    assert s.first == 1 && s.hits[s.selected].key == "id:c"
+    navigate(mut s, 13)
+    assert s.request && s.hits[s.selected].path == "/C.app"
+}
+
+test "temporary absence and hiding do not lose membership or duplicate apps" {
+    let s = drag_fixture()
+    dwell_drop(mut s, 190, 410)
+    saved(mut s, true)
+    let all = s.apps.clone()
+    publish(mut s, [app("A", "/New.app", "Alpha")], false)
+    assert s.hits.len() == 1
+    publish(mut s, all, false)
+    assert s.hits.len() == 4
+    s.query = "A"
+    refilter(mut s)
+    s.page = 4
+    hide_current(mut s)
+    saved(mut s, true)
+    assert s.hits.is_empty()
+    s.query = ""
+    switch_page(mut s, 2)
+    unhide(mut s, 0)
+    saved(mut s, true)
+    switch_page(mut s, 0)
+    assert s.hits.len() == 4
+    navigate(mut s, 13)
+    assert !s.request && s.hits.len() == 2
+}
+
+test "dragging one of two members outside dissolves folder" {
+    let s = drag_fixture()
+    dwell_drop(mut s, 190, 410)
+    saved(mut s, true)
+    navigate(mut s, 13)
+    assert !s.request && s.hits.len() == 2
+    s.dirty = false
+    assert pointer(mut s, ui.engine.EV_DOWN, 190)
+    assert pointer(mut s, ui.engine.EV_MOVE, 10)
+    assert pointer(mut s, ui.engine.EV_UP, 10)
+    assert s.save && s.hits.len() == 5 && !s.request
+    for row in s.apps {
+        let count: u64 = 0
+        for hit in s.hits { if hit.key == row.key { count += 1 } }
+        assert count == 1
+    }
+}
+
+test "renaming keeps folder identity and unknown records across saves" {
+    provide { MacApps } {
+        let s = drag_fixture()
+        dwell_drop(mut s, 190, 410)
+        saved(mut s, true)
+        let key = s.hits[0].key.clone()
+        navigate(mut s, 13)
+        rename_folder(mut s, "Büro")
+        saved(mut s, true)
+        rename_folder(mut s, "Rollback")
+        saved(mut s, false)
+        assert folder_title(s) == "Büro"
+        let data = encode_settings(s)
+        MacApps.add(data, std.bytes.of_str("future"), std.bytes.of_str(""), std.bytes.of_str("keep"))
+        let copy = launcher()
+        assert decode_settings(mut copy, data)
+        MacApps.release(data)
+        let again = encode_settings(copy)
+        assert field_text(again, MacApps.count(again) - 1, 2) == "keep"
+        MacApps.add(again, std.bytes.of_str("member"), std.bytes.of_str(key), std.bytes.of_str("id:a"))
+        assert !decode_settings(mut copy, again)
+        MacApps.release(again)
+        publish(mut copy, s.apps, false)
+        assert copy.hits[0].key == key && copy.hits[0].name == "Büro"
+    }
+}
+
+test "escape unwinds drag settings folder and grid in order" {
+    let s = drag_fixture()
+    dwell_drop(mut s, 190, 410)
+    saved(mut s, true)
+    navigate(mut s, 13)
+    s.dirty = false
+    assert pointer(mut s, ui.engine.EV_DOWN, 190)
+    assert pointer(mut s, ui.engine.EV_MOVE, 410)
+    let esc = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: 27, b: 0, t_ns: 1 }
+    grid_navigate(mut s, esc)
+    assert !s.drag.active && s.folder.len > 0 && !s.closing
+    assert pointer(mut s, ui.engine.EV_UP, 410)
+    switch_page(mut s, 2)
+    grid_navigate(mut s, esc)
+    assert s.page == 0 && s.folder.len > 0 && !s.closing
+    grid_navigate(mut s, esc)
+    assert s.folder.len == 0 && !s.closing
+    grid_navigate(mut s, esc)
+    assert s.closing
+}
+
+test "Blood skips system icons in previews folders and searches and Normal restores them" {
+    provide { MacApps } {
+        let s = drag_fixture()
+        dwell_drop(mut s, 190, 410)
+        saved(mut s, true)
+        s.blood_tiles = true
+        s.classic = true
+        let data = encode_settings(s)
+        assert field_text(data, 0, 0) == "BloodPad3"
+        let copy = launcher()
+        assert decode_settings(mut copy, data)
+        MacApps.release(data)
+        assert copy.blood_tiles && copy.classic && copy.groups.len() == 1
+        publish(mut copy, s.apps, false)
+        let paths = std.Vec.new<str>()
+        visible_paths(copy, mut paths)
+        assert paths.is_empty() && copy.hits[0].key.starts_with("folder:")
+        navigate(mut copy, 13)
+        visible_paths(copy, mut paths)
+        assert paths.is_empty() && copy.folder.len > 0 && copy.hits.len() == 2
+        leave_folder(mut copy)
+        copy.query = "A"
+        refilter(mut copy)
+        visible_paths(copy, mut paths)
+        assert paths.is_empty() && copy.hits.len() == 1
+        copy.blood_tiles = false
+        visible_paths(copy, mut paths)
+        assert paths.len() == 1 && paths[0] == "/A.app"
+    }
+}

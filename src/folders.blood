@@ -1,0 +1,141 @@
+namespace bloodpad
+
+pub struct Folder {
+    key: str
+    title: str
+    members: std.Vec<str>
+}
+
+pub fn grouped(groups: [Folder], key: str) -> bool {
+    for group in groups {
+        if contains_key(group.members, key) { return true }
+    }
+    false
+}
+
+pub fn members(s: Launcher, key: str) -> std.Vec<App> {
+    let rows = std.Vec.new<App>()
+    for group in s.groups {
+        if group.key != key { continue }
+        for member in group.members {
+            for row in s.apps {
+                if row.key != member { continue }
+                let visible = true
+                for item in s.hidden { if item.key == member { visible = false; break } }
+                if visible { rows.push(row.clone()) }
+                break
+            }
+        }
+    }
+    rows
+}
+
+pub fn folder_title(s: Launcher) -> str {
+    for group in s.groups {
+        if group.key == s.folder { return group.title.clone() }
+    }
+    ""
+}
+
+pub fn select_key(mut s: Launcher, key: str) {
+    for i in 0..s.hits.len() {
+        if s.hits[i].key == key {
+            s.selected = i
+            s.first = page_row(s)
+            return
+        }
+    }
+}
+
+pub fn leave_folder(mut s: Launcher) {
+    if s.folder.len == 0 { return }
+    let key = s.folder.clone()
+    s.folder = ""
+    s.naming = false
+    refilter(mut s)
+    select_key(mut s, key)
+}
+
+pub fn activate_tile(mut s: Launcher) {
+    if s.selected >= s.hits.len() || s.page != 0 { return }
+    if s.hits[s.selected].key.starts_with("folder:") {
+        s.folder = s.hits[s.selected].key.clone()
+        refilter(mut s)
+    } else { s.request = true }
+}
+
+pub fn remember_order(mut s: Launcher) {
+    s.before_order = s.order.clone()
+    s.before_groups = s.groups.clone()
+    s.before_folder = s.folder.clone()
+    s.before_selected = if s.drag.pressed { s.drag.selection } else { s.selected }
+    s.before_first = s.first
+    s.editing_order = true
+    for row in s.apps {
+        if !grouped(s.groups, row.key) { append_key(mut s.order, row.key) }
+    }
+    for row in s.hidden {
+        if !grouped(s.groups, row.key) { append_key(mut s.order, row.key) }
+    }
+    s.save = true
+}
+
+pub fn rename_folder(mut s: Launcher, value: str) {
+    if s.folder.len == 0 || s.damaged || value.len == 0 || s.editing_order { return }
+    remember_order(mut s)
+    for i in 0..s.groups.len() {
+        if s.groups[i].key == s.folder { s.groups[i].title = value.clone() }
+    }
+}
+
+pub fn group_drop(mut s: Launcher) {
+    let source = s.hits[s.drag.source].key.clone()
+    let target = s.hits[s.drag.target].key.clone()
+    remember_order(mut s)
+    reveal(mut s.order, source)
+    let key = target.clone()
+    if target.starts_with("folder:") {
+        for i in 0..s.groups.len() {
+            if s.groups[i].key == target { s.groups[i].members.push(source.clone()) }
+        }
+    } else {
+        key = std.text.concat("folder:", target)
+        while contains_key(s.order, key) { key.push("+") }
+        let keys = std.Vec.new<str>()
+        keys.push(target.clone())
+        keys.push(source.clone())
+        s.groups.push(Folder { key: key.clone(), title: "Ordner", members: move keys })
+        for i in 0..s.order.len() {
+            if s.order[i] == target { s.order[i] = key.clone() }
+        }
+    }
+    s.drag = GridDrag {}
+    refilter(mut s)
+    select_key(mut s, key)
+}
+
+pub fn extract_member(mut s: Launcher) {
+    let source = s.hits[s.drag.source].key.clone()
+    remember_order(mut s)
+    let replacement = s.folder.clone()
+    for i in 0..s.groups.len() {
+        if s.groups[i].key != s.folder { continue }
+        reveal(mut s.groups[i].members, source)
+        if s.groups[i].members.len() == 1 {
+            replacement = s.groups[i].members[0].clone()
+            let _ = s.groups.try_remove(i)
+        }
+        break
+    }
+    let keys = std.Vec.new<str>()
+    for key in s.order {
+        if key == s.folder {
+            keys.push(replacement.clone())
+            keys.push(source.clone())
+        } else { keys.push(key.clone()) }
+    }
+    s.order = move keys
+    s.drag = GridDrag {}
+    leave_folder(mut s)
+    select_key(mut s, source)
+}

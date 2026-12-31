@@ -23,26 +23,25 @@ priv fn load_symbols(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, 
 priv fn load_icons(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, MacApps } {
     let next = std.Vec.new<ui.ImageId>()
     let paths = std.Vec.new<str>()
-    let start = s.first * s.columns
-    let end = std.num.min(start + s.columns * s.lines, s.hits.len())
-    // Keep the lifted image resident even after its original page disappears.
-    let extra: u64 = if s.drag.active && (s.drag.source < start || s.drag.source >= end) { 1 } else { 0 }
+    let wanted = std.Vec.new<str>()
+    visible_paths(s, mut wanted)
+    if s.page == 2 && !s.blood_tiles {
+        let behind = s.clone()
+        switch_page(mut behind, 0)
+        visible_paths(behind, mut wanted)
+    }
     provide { std.mem.Arena } {
         let pixels: [u8] = std.slice.new<u8>(65536, 0)
-        for slot in start..end + extra {
-            let i = if slot == end { s.drag.source } else { slot }
+        for path in wanted {
             let cached = ui.ImageId.none()
             for j in 0..s.paths.len() {
-                if s.paths[j] == s.hits[i].path { cached = s.icons[j]; break }
+                if s.paths[j] == path { cached = s.icons[j]; break }
             }
-            paths.push(s.hits[i].path.clone())
-            if !cached.is_none() {
-                next.push(cached)
-            } else if MacApps.pixels(std.bytes.of_str(s.hits[i].path), mut pixels) == 1 {
+            paths.push(path.clone())
+            if !cached.is_none() { next.push(cached) }
+            else if MacApps.pixels(std.bytes.of_str(path), mut pixels) == 1 {
                 next.push(sh.upload_image(pixels, 128, 128))
-            } else {
-                next.push(ui.ImageId.none())
-            }
+            } else { next.push(ui.ImageId.none()) }
         }
     }
     for id in s.icons {
@@ -54,6 +53,21 @@ priv fn load_icons(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, Ma
     }
     s.icons = move next
     s.paths = move paths
+}
+
+pub fn visible_paths(s: Launcher, mut wanted: std.Vec<str>) {
+    if s.blood_tiles && s.page != 2 { return }
+    let start = s.first * s.columns
+    let end = std.num.min(start + s.columns * s.lines, s.hits.len())
+    // Keep the lifted image resident even after its original page disappears.
+    let extra: u64 = if s.drag.active && (s.drag.source < start || s.drag.source >= end) { 1 } else { 0 }
+    for slot in start..end + extra {
+        let i = if slot == end { s.drag.source } else { slot }
+        if s.hits[i].key.starts_with("folder:") {
+            let rows = members(s, s.hits[i].key)
+            for j in 0..std.num.min(4u64, rows.len()) { append_key(mut wanted, rows[j].path) }
+        } else { append_key(mut wanted, s.hits[i].path) }
+    }
 }
 
 priv fn position(mut sh: ui.Window, fallback_w: f32, fallback_h: f32) -> (f32, f32) needs { ui.WindowHost } {
@@ -92,7 +106,12 @@ priv fn resize_grid(mut s: Launcher, width: f32, height: f32, max_cols: u64, max
 }
 
 pub fn prepare_reopen(mut s: Launcher, visible: bool, width: f32, height: f32) {
-    if s.page == 2 { switch_page(mut s, 0) }
+    // A reopen can follow Escape or Return within the same poll.
+    s.closing = false
+    s.request = false
+    s.pending = false
+    if s.page != 0 { switch_page(mut s, 0) }
+    leave_folder(mut s)
     if s.panel_rows > 0 { fit_desktop(mut s, width, height) }
     else { fit_grid(mut s, width, height) }
     s.page = 0
@@ -111,6 +130,7 @@ pub fn escape_target(previous: i32, front: i32) -> i32 {
 
 pub fn grid_key(s: Launcher, ev: ui.engine.HostEvent) -> bool {
     if ev.kind != ui.engine.EV_KEY { return false }
+    if ev.a == 27 || (ev.a == 44 && (ev.mods & 15u32) == 1) { return true }
     if (ev.mods & 15u32) == 1 {
         return s.page == 0 && s.query.len == 0 && (ev.a == 0xf702 || ev.a == 0xf703)
     }
@@ -118,6 +138,14 @@ pub fn grid_key(s: Launcher, ev: ui.engine.HostEvent) -> bool {
 }
 
 pub fn grid_navigate(mut s: Launcher, ev: ui.engine.HostEvent) {
+    if ev.a == 27 {
+        if s.drag.pressed { cancel_drag(mut s) }
+        else if s.page != 0 { switch_page(mut s, 0) }
+        else { navigate(mut s, 27) }
+        return
+    }
+    if ev.a == 44 { switch_page(mut s, 1); return }
+    if s.naming && ev.a == 13 { s.naming = false; return }
     if (ev.mods & 15u32) == 1 {
         scroll_grid(mut s, if ev.a == 0xf702 { 640 } else { -640 })
     } else { navigate(mut s, ev.a) }
@@ -147,7 +175,12 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     s.wallpaper = backdrop(mut sh)
     defer sh.release_image(s.wallpaper)
     load_symbols(mut sh, mut s)
-    let scene = ui.Scene.open<Action>(512, width, height)
+    provide { std.mem.Arena } {
+        let rgb: [u8] = std.slice.new<u8>(12, 0)
+        MacApps.colors(mut rgb)
+        for i in 0..12u64 { s.palette.push(rgb[i]) }
+    }
+    let scene = ui.Scene.open<Action>(1024, width, height)
     defer scene.close()
     let local = MacApps.begin(std.bytes.of_str("/Applications"))
     defer release_job(local)
@@ -160,6 +193,8 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     let empty = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     let events = std.Vec.filled<ui.engine.HostEvent>(32, empty)
     sh.set_visible(true)
+    MacApps.panel(1)
+    defer MacApps.panel(-1)
     paint(mut sh, mut scene, mut s)
     ui.dispatch(mut scene, mut s, Action.Focus)
     while !s.quit {
@@ -167,6 +202,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
         sync_preferences(mut s, mut sh)
         if changed || s.checking { scene.invalidate() }
         if s.closing {
+            MacApps.panel(0)
             if s.pending { MacApps.detach() }
             let target = escape_target(previous, MacApps.front())
             if target <= 0 || !sh.hide_to_app(target) { sh.set_visible(false) }
@@ -221,10 +257,10 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
         }
         if s.pending {
             let state = MacApps.launch_state()
-            if completed_launch(mut s, state) { sh.set_visible(false); visible = false; previous = 0 }
+            if completed_launch(mut s, state) { MacApps.panel(0); sh.set_visible(false); visible = false; previous = 0; dismissed(mut s) }
             if state < 0 { s.pending = false; s.failed = true; ui.dispatch(mut scene, mut s, Action.Focus) }
         }
-        if visible && s.drag.active { edge_tick(mut s, MacApps.ticks()) }
+        if visible && s.drag.active { edge_tick(mut s, MacApps.ticks()); scene.invalidate() }
         if visible && s.dirty {
             load_icons(mut sh, mut s)
             scene.invalidate()
@@ -242,24 +278,53 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
         if visible { paint(mut sh, mut scene, mut s) }
         let delay: u64 = if visible && s.slide != 0 { 8 } else if s.loading || s.pending || s.drag.active { 16 } else { 250 }
         let count = sh.poll_window(delay, mut events, mut scene, ui.OutlineText {})
-        for i in 0..count {
-            let ev = events[i]
+        let batch = std.Vec.new<ui.engine.HostEvent>()
+        let signal = MacApps.panel_event()
+        while signal != 0 {
+            if signal == 1 { batch.push(ui.engine.HostEvent { kind: ui.EV_REOPEN, ..empty }) }
+            else if signal == 2 { batch.push(ui.engine.HostEvent { kind: ui.EV_HIDDEN, a: -1, ..empty }) }
+            else if signal == 3 { batch.push(ui.engine.HostEvent { kind: ui.engine.EV_KEY, a: 27, ..empty }) }
+            else { batch.push(ui.engine.HostEvent { kind: ui.engine.EV_KEY, a: 44, mods: 1, ..empty }) }
+            signal = MacApps.panel_event()
+        }
+        for i in 0..count { batch.push(events[i]) }
+        for ev in batch {
             if ev.kind == ui.engine.EV_QUIT { s.quit = true; break }
-            if ev.kind == ui.engine.EV_HOTKEY || ev.kind == ui.EV_REOPEN {
+            let reopen = ev.kind == ui.engine.EV_HOTKEY || ev.kind == ui.EV_REOPEN
+            let lost = (ev.kind == ui.EV_HIDDEN && ev.a == -1) ||
+                ((ev.kind == ui.engine.EV_BLUR || ev.kind == ui.EV_HIDDEN) && MacApps.active() == 0)
+            if lost || (reopen && !reopen_visible(visible, ev.kind)) {
+                if visible {
+                    MacApps.panel(0)
+                    if s.pending { MacApps.detach() }
+                    let target = escape_target(previous, MacApps.front())
+                    if lost || target <= 0 || !sh.hide_to_app(target) { sh.set_visible(false) }
+                    dismissed(mut s)
+                    visible = false
+                    previous = 0
+                }
+                continue
+            }
+            if reopen {
                 let front = MacApps.front()
-                previous = focus_target(previous, front)
+                if !visible {
+                    previous = focus_target(previous, front)
+                    if previous == 0 { previous = MacApps.previous() }
+                }
                 let (w, h) = position(mut sh, width, height)
+                if s.pending { MacApps.detach() }
                 prepare_reopen(mut s, visible, w, h)
                 if width != w || height != h {
                     // The host window stays alive. Do not wait for a resize event
                     // to give the first frame and its input targets the new bounds.
                     scene.close()
-                    scene = ui.Scene.open<Action>(512, w, h)
+                    scene = ui.Scene.open<Action>(1024, w, h)
                     width = w
                     height = h
                 }
-                visible = true
-                sh.set_visible(true)
+                visible = reopen_visible(visible, ev.kind)
+                sh.set_visible(visible)
+                MacApps.panel(1)
                 if s.dirty { load_icons(mut sh, mut s) }
                 scene.invalidate()
                 // Mount the search field before focusing, even for batched key events.
@@ -267,21 +332,32 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                 ui.dispatch(mut scene, mut s, Action.Focus)
                 continue
             }
-            if !visible { continue }
+            if !visible || s.closing || s.request { continue }
+            if ev.kind == ui.engine.EV_KEY && MacApps.active() == 0 { continue }
+            let old_page = s.page
+            let old_folder = s.folder.clone()
             if s.drag.pressed || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
                 let captured = drag_event(mut s, ev, width, height, MacApps.ticks())
                 // Finish a drop before the next event can change the view
                 // or reuse the rollback state for another edit.
                 if s.editing_order { flush_preferences(mut s) }
                 if captured || s.dirty { scene.invalidate() }
-                if s.request { break }
+                if captured && old_folder != s.folder {
+                    load_icons(mut sh, mut s)
+                    paint(mut sh, mut scene, mut s)
+                    if s.folder.len == 0 { ui.dispatch(mut scene, mut s, Action.Focus) }
+                }
                 if captured { continue }
             }
             if ev.kind == ui.engine.EV_RESIZE && ev.a > 0 && ev.b > 0 {
                 width = ev.a.to_f32() / 16.0
                 height = ev.b.to_f32() / 16.0
-                if s.page != 2 { fit_desktop(mut s, width, height) }
+                let hidden = s.page == 2
+                if hidden { switch_page(mut s, 0) }
+                fit_desktop(mut s, width, height)
+                if hidden { switch_page(mut s, 2) }
             }
+            if s.page != 0 && (ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_PREEDIT || ev.kind == ui.engine.EV_COMMIT) { continue }
             if grid_key(s, ev) {
                 grid_navigate(mut s, ev)
                 if ev.a == 27 && s.page == 0 && !s.closing { ui.dispatch(mut scene, mut s, Action.Focus) }
@@ -291,7 +367,13 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             } else if !sh.route_event(ev, mut scene, mut s) {
                 s.quit = true
             }
-            if s.request || s.closing { break }
+            if s.editing_order || s.editing_hidden { flush_preferences(mut s) }
+            if old_page != s.page || old_folder != s.folder {
+                if s.dirty { load_icons(mut sh, mut s) }
+                scene.invalidate()
+                paint(mut sh, mut scene, mut s)
+                if s.page == 0 && s.folder.len == 0 { ui.dispatch(mut scene, mut s, Action.Focus) }
+            }
         }
     }
     for id in s.symbols { if !id.is_none() { sh.release_image(id) } }
@@ -304,6 +386,10 @@ pub fn main() -> u8 {
 }
 
 pub fn dismissed(mut s: Launcher) {
+    cancel_drag(mut s)
+    if s.page != 0 { switch_page(mut s, 0) }
+    leave_folder(mut s)
+    reset_motion(mut s)
     s.pending = false
     s.request = false
     s.closing = false
@@ -344,3 +430,5 @@ priv fn backdrop(mut sh: ui.Window) -> ui.ImageId needs { ui.WindowHost } {
         sh.upload_image(pixels, 256, 160)
     }
 }
+
+pub fn reopen_visible(visible: bool, kind: u32) -> bool { !visible || kind != ui.EV_REOPEN }

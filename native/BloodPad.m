@@ -536,3 +536,110 @@ int32_t bp_symbol(uint32_t index, uint8_t *out, size_t capacity) {
         return 1;
     }
 }
+
+// Main thread only. Keep ordered edges, including multiple reopens in one poll.
+// A reopen Apple event is delivered even when the app is already active.
+@interface BPPanelEvents : NSObject
+@property(nonatomic, weak) NSWindow *panel;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *queue;
+@property(nonatomic, strong) id monitor;
+@property(nonatomic) pid_t previous;
+@property(nonatomic) BOOL shown;
+@end
+
+int BPPanelKey(BOOL shown, BOOL active, BOOL own, NSUInteger code, NSUInteger flags) {
+    if (!shown || !active || !own) return 0;
+    if (code == 53) return 3;
+    NSUInteger mask = NSEventModifierFlagCommand | NSEventModifierFlagControl |
+        NSEventModifierFlagOption | NSEventModifierFlagShift;
+    return code == 43 && (flags & mask) == NSEventModifierFlagCommand ? 4 : 0;
+}
+
+@implementation BPPanelEvents
+- (NSEvent *)filterKey:(NSEvent *)event active:(BOOL)active keyWindow:(NSWindow *)keyWindow {
+    NSWindow *panel = self.panel;
+    int key = BPPanelKey(self.shown, active,
+        panel && panel.isVisible && keyWindow == panel && (!event.window || event.window == panel),
+        event.keyCode, event.modifierFlags);
+    if (!key) return event;
+    if (key == 3) {
+        // Let the focused text client handle Escape during IME composition.
+        id responder = panel.firstResponder;
+        if ([responder respondsToSelector:@selector(hasMarkedText)] && [responder hasMarkedText])
+            return event;
+    }
+    if (!event.isARepeat) [self.queue addObject:@(key)];
+    return nil;
+}
+- (void)reopen:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+    [self.queue addObject:@1];
+}
+- (void)resigned:(NSNotification *)note {
+    if (!self.shown) return;
+    self.shown = NO;
+    [self.queue addObject:@2];
+    [self.panel orderOut:nil];
+}
+- (void)activated:(NSNotification *)note {
+    NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+    if (!app || app.processIdentifier == NSProcessInfo.processInfo.processIdentifier) return;
+    self.previous = app.processIdentifier;
+    if (app.active && !NSApp.active) [self resigned:note];
+}
+@end
+
+static BPPanelEvents *events;
+void bp_panel(int32_t state) {
+    if (state < 0) {
+        if (!events) return;
+        [NSEvent removeMonitor:events.monitor];
+        [NSNotificationCenter.defaultCenter removeObserver:events];
+        [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:events];
+        [NSAppleEventManager.sharedAppleEventManager removeEventHandlerForEventClass:'aevt' andEventID:'rapp'];
+        events = nil;
+        return;
+    }
+    if (!events) {
+        events = [BPPanelEvents new];
+        events.queue = [NSMutableArray array];
+        [NSNotificationCenter.defaultCenter addObserver:events selector:@selector(resigned:)
+            name:NSApplicationDidResignActiveNotification object:NSApp];
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserver:events selector:@selector(activated:)
+            name:NSWorkspaceDidActivateApplicationNotification object:nil];
+        [NSAppleEventManager.sharedAppleEventManager setEventHandler:events
+            andSelector:@selector(reopen:reply:) forEventClass:'aevt' andEventID:'rapp'];
+        events.monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+            handler:^NSEvent *(NSEvent *event) {
+                return [events filterKey:event active:NSApp.active keyWindow:NSApp.keyWindow];
+            }];
+    }
+    events.shown = state != 0;
+    if (state) {
+        events.panel = NSApp.keyWindow ?: NSApp.orderedWindows.firstObject ?: events.panel;
+        if (events.panel && !events.panel.isKeyWindow) [events.panel makeKeyAndOrderFront:nil];
+    }
+}
+int32_t bp_event(void) {
+    NSNumber *first = events.queue.firstObject;
+    if (first) [events.queue removeObjectAtIndex:0];
+    return first.intValue;
+}
+int32_t bp_previous(void) { return events.previous; }
+int32_t bp_active(void) { return NSApp.active; }
+
+void bp_colors(uint8_t *out, size_t capacity) {
+    if (capacity < 12) return;
+    @autoreleasepool {
+        NSAppearance *dark = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        [dark performAsCurrentDrawingAppearance:^{
+            NSArray *colors = @[NSColor.windowBackgroundColor, NSColor.underPageBackgroundColor,
+                NSColor.controlAccentColor, NSColor.labelColor];
+            for (NSUInteger i = 0; i < colors.count; ++i) {
+                NSColor *rgb = [colors[i] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+                out[3*i] = rgb.redComponent * 255;
+                out[3*i+1] = rgb.greenComponent * 255;
+                out[3*i+2] = rgb.blueComponent * 255;
+            }
+        }];
+    }
+}

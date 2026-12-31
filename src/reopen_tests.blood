@@ -111,3 +111,49 @@ test "hidden reopen during a slide accepts the first wheel tick and locks the ne
     page_gesture(mut s, 0, -32, 1140000000, false, false, false, false)
     assert s.first == 3 && s.selected == 18
 }
+
+test "command comma is handled before field routing" {
+    let s = launcher()
+    let ev = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1, a: 44, b: 0, t_ns: 1 }
+    assert grid_key(s, ev)
+    grid_navigate(mut s, ev)
+    assert s.page == 1
+}
+
+test "rapid Dock reopens toggle the existing panel" {
+    assert !reopen_visible(true, ui.EV_REOPEN)
+    assert reopen_visible(false, ui.EV_REOPEN)
+    assert reopen_visible(true, ui.engine.EV_HOTKEY)
+}
+
+test "deactivation clears modal state even during pending launch" {
+    let s = launcher()
+    switch_page(mut s, 2)
+    s.pending = true
+    dismissed(mut s)
+    assert s.page == 0 && !s.pending && s.saved_columns == 0
+}
+
+test "hotkey reopen cancels a queued close before the next poll" {
+    let s = launcher()
+    navigate(mut s, 27)
+    assert s.closing
+    prepare_reopen(mut s, true, 960.0, 680.0)
+    assert !s.closing
+}
+
+test "reopen cannot launch a different selection from an earlier request" {
+    let s = launcher()
+    publish(mut s, [app("a", "/A.app", "Alpha")], false)
+    navigate(mut s, 13)
+    assert s.request
+    prepare_reopen(mut s, true, 960.0, 680.0)
+    assert !s.request
+}
+
+test "late launch completion cannot dismiss a hotkey reopen" {
+    let s = launcher()
+    s.pending = true
+    prepare_reopen(mut s, true, 960.0, 680.0)
+    assert !s.pending && !completed_launch(mut s, 1)
+}
