@@ -1,0 +1,97 @@
+namespace bloodpad
+
+test "desktop uses seven columns and five rows for paging and selection" {
+    let s = launcher()
+    for _i in 0..36u64 { s.hits.push(app("a", "/A.app", "Alpha")) }
+    s.selected = 35
+    for w: f32 in [1280.0f32, 1440.0, 1920.0] {
+        fit_desktop(mut s, w, w * 0.625)
+        assert s.columns == 7 && s.lines == 5
+        assert s.first == 5 && page_count(s) == 2
+    }
+}
+
+test "rendered row span and search wings centre the desktop" {
+    let s = launcher()
+    fit_desktop(mut s, 1440.0, 900.0)
+    let g = desktop_layout(s, 1440.0, 900.0)
+    assert g.search == 504.0 && g.wing * 2.0 + g.search == 1440.0
+    assert g.icon >= 120.0 && g.icon + 32.0 <= g.row
+    assert g.pitch >= g.icon + 14.0 && g.span < 1220.0
+    let left = (1440.0f32 - g.span) * 0.5
+    let centre = left + 4.0 + g.pitch * 3.0 + (g.pitch - 8.0) * 0.5
+    assert centre > 719.99 && centre < 720.01
+    assert g.row * 5.0 + 128.0 <= 900.01
+}
+
+test "compact desktop and settings reserve space for controls and warnings" {
+    let s = launcher()
+    for w: f32 in [480.0f32, 500.0, 640.0, 960.0, 1440.0] {
+        fit_desktop(mut s, w, 480.0)
+        let g = desktop_layout(s, w, 480.0)
+        assert g.wing >= 100.0 && g.icon + 14.0 <= g.pitch
+        assert g.icon + 32.0 <= g.row && g.row * s.lines.to_f32() + 128.0 <= 480.0
+        let p = settings_layout(w, 480.0)
+        assert p.side + p.body + p.pad * 2.0 == p.width && p.width < w
+        assert p.body >= 300.0 && p.height < 480.0
+        assert s.panel_rows == p.rows && p.rows.to_f32() * 46.0 + 104.0 + p.pad * 2.0 <= p.height
+    }
+}
+
+test "sidebar switches restore the search and escape returns via general" {
+    let s = launcher()
+    fit_desktop(mut s, 1440.0, 900.0)
+    s.query = "alp"
+    s.apps.push(app("a", "/A.app", "Alpha"))
+    for _i in 0..12u64 { s.hidden.push(app("b", "/B.app", "Beta")) }
+    switch_page(mut s, 1)
+    switch_page(mut s, 2)
+    assert s.columns == 1 && s.lines == s.panel_rows && s.hits.len() == 12
+    scroll_grid(mut s, -800)
+    assert s.first == 1
+    switch_page(mut s, 5)
+    assert s.first == 0 && s.columns == 7 && s.lines == 5
+    assert s.hits.len() == 1 && s.hits[0].name == "Alpha"
+    navigate(mut s, 27)
+    assert s.page == 1 && !s.closing
+    switch_page(mut s, 3)
+    back(mut s)
+    assert s.page == 1
+    switch_page(mut s, 2)
+    switch_page(mut s, 0)
+    assert s.page == 0 && s.query == "alp" && s.hits.len() == 1
+    switch_page(mut s, 2)
+    prepare_reopen(mut s, true, 640.0, 480.0)
+    assert s.page == 0 && s.columns == 4 && s.lines == 2 && s.hits.len() == 1
+}
+
+test "search capsule focuses while desktop background closes" {
+    assert desktop_click(true) is .Focus
+    assert desktop_click(false) is .Close
+}
+
+test "restore action identifies the hidden app" {
+    assert restore_label("Rechner") == "Einblenden · Rechner"
+    assert restore_label("Mail") == "Einblenden · Mail"
+}
+
+test "shortcut selection is readable without colour" {
+    assert shortcut_text("Aus", true) == "✓ Aus"
+    assert shortcut_text("⌃⌥B", true) == "✓ ⌃⌥B"
+    assert shortcut_text("⌃⌥P", true) == "✓ ⌃⌥P"
+    assert shortcut_text("⌃⌥B", false) == "⌃⌥B"
+}
+
+// AX regression: at 1920 × 1080 the wallpaper pushed Apps suchen to
+// x=664, y=1110, h=36. The field belongs at y=30 in the same viewport.
+test "search field stays inside the 1080 point viewport" {
+    let s = launcher()
+    fit_desktop(mut s, 1920.0, 1080.0)
+    let g = desktop_layout(s, 1920.0, 1080.0)
+    // The stack starts both layers at zero. The field is centred in
+    // the capsule, which is centred in the top band.
+    let y = g.margin + (g.band - g.field_height) * 0.5
+    assert y == 30.0 && g.field_height == 36.0
+    assert y + g.field_height <= 1080.0
+    assert (g.margin + g.band) * 2.0 + g.row * s.lines.to_f32() == 1080.0
+}

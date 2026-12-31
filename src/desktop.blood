@@ -1,0 +1,143 @@
+namespace bloodpad
+
+pub fn smaller(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+
+pub struct DesktopLayout {
+    pitch: f32
+    row: f32
+    icon: f32
+    span: f32
+    search: f32
+    wing: f32
+    band: f32
+    margin: f32
+    field_height: f32
+}
+
+pub fn desktop_layout(s: Launcher, w: f32, h: f32) -> DesktopLayout {
+    let pitch = smaller(220.0, w * 0.84 / s.columns.to_f32())
+    let band: f32 = 64.0
+    let row = smaller(184.0, (h - 2.0 * band) / s.lines.to_f32())
+    let icon = smaller(128.0, smaller(pitch - 14.0, row - 32.0))
+    let search = smaller(w * 0.56, if w < 640.0 { 220.0 } else { w * 0.35 })
+    DesktopLayout { pitch: pitch, row: row, icon: icon, span: pitch * s.columns.to_f32(),
+        band: band, margin: (h - row * s.lines.to_f32()) * 0.5 - band, field_height: 36.0,
+        search: search, wing: (w - search) * 0.5 }
+}
+
+priv fn tile(s: Launcher, mut v: ui.View<Action>, i: u64, g: DesktopLayout, label: ui.StyleId) {
+    let active = i == s.selected
+    let surface = v.style(ui.Style {
+        radius: 21.0, border_w: if active { 1.0 } else { 0.0 },
+        border: .Some(ui.Color.srgb(255, 255, 255, 0.15)),
+        bg: .Some(ui.Color.srgb(255, 255, 255, if active { 0.09 } else { 0.0 })),
+        hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.12)), clip_children: true
+    })
+    let slot = i - s.first * s.columns
+    v.col_ix(i, ui.Box { w: .Fixed(g.pitch - 8.0), h: .Fixed(g.row - 4.0), align: .Center, justify: .Center, gap: 3.0, style: surface }) { mut v =>
+        if slot < s.icons.len() && !s.icons[slot].is_none() {
+            v.image("icon", ui.Size.new(g.icon, g.icon), s.icons[slot])
+        } else {
+            v.text_box("missing", "◇", .Fixed(g.icon), .Fixed(g.icon), label)
+        }
+        v.text_box("name", s.hits[i].name, .Fixed(g.pitch - 12.0), .Fixed(20.0), label)
+    }
+    v.on_click(.Pick { index: i })
+    v.on_right_click(.Context { index: i })
+    v.describe_click_label(s.hits[i].name)
+}
+
+priv fn dot_label(index: u64) -> str {
+    let text: str = "Seite "
+    let divisor: u64 = 1
+    while index / divisor >= 10 { divisor *= 10 }
+    while divisor > 0 {
+        text.push_byte(48u8 + ((index / divisor) % 10).to_u8())
+        divisor /= 10
+    }
+    text
+}
+
+priv fn dots(s: Launcher, mut v: ui.View<Action>) {
+    let count = page_count(s)
+    let current = s.first / s.lines
+    let limit = std.num.min(17u64, v.width().to_u64() / 22)
+    let visible = std.num.min(limit, count)
+    let start = std.num.min(count - visible, std.num.max(limit / 2, current) - limit / 2)
+    let font = ui.Font { size_pt: 12.0, align: .Center }
+    let lit = v.style(ui.Style { font: font, color: .Some(ui.Color.srgb(255, 255, 255, 0.96)) })
+    let dim = v.style(ui.Style { font: font, color: .Some(ui.Color.srgb(255, 255, 255, 0.36)) })
+    let target = v.style(ui.Style { radius: 11.0, hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.10)) })
+    v.row("pages", ui.Box { align: .Center, justify: .Center, h: .Fixed(24.0) }) { mut v =>
+        for i in start..start + visible {
+            v.col_ix(i, ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), justify: .Center, align: .Center, style: target }) { mut v =>
+                v.text("dot", "●", if current == i { lit } else { dim })
+            }
+            v.on_click(.Turn { number: i })
+            v.describe_click_label(dot_label(i + 1))
+        }
+    }
+}
+
+priv fn draw_grid(s: Launcher, mut v: ui.View<Action>, g: DesktopLayout) {
+    let label = v.style(ui.Style { color: .Some(ui.Color.srgb(253, 253, 255, 1.0)),
+        font: ui.Font { size_pt: 15.0, align: .Center, face: ui.FACE_MEDIUM } })
+    let inset = ui.Insets {
+        left: if s.shift > 0.0 { 2.0 * s.shift } else { 0.0 },
+        right: if s.shift < 0.0 { -2.0 * s.shift } else { 0.0 },
+        top: 0.0, bottom: 0.0, specified: true
+    }
+    v.col("grid", ui.Box { h: .Fixed(g.row * s.lines.to_f32()), justify: .Center, align: .Center, pad: inset }) { mut v =>
+        for r in 0..s.lines {
+            v.row_ix(r, ui.Box { w: .Fixed(g.span), h: .Fixed(g.row), align: .Center, gap: 8.0 }.with_pad_xy(4.0, 0.0)) { mut v =>
+                for c in 0..s.columns {
+                    let i = (s.first + r) * s.columns + c
+                    if i < s.hits.len() { tile(s, mut v, i, g, label) }
+                }
+            }
+        }
+    }
+}
+
+pub fn round_tool(mut v: ui.View<Action>, id: str, glyph: str, name: str, action: Action) {
+    let bg = v.style(ui.Style { radius: 17.0, bg: .Some(ui.Color.srgb(255, 255, 255, 0.09)),
+        hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.20)) })
+    let ink = v.style(ui.Style { font: ui.Font { size_pt: 20.0, align: .Center },
+        color: .Some(ui.Color.srgb(246, 248, 255, 0.92)) })
+    v.col(id, ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), align: .Center, justify: .Center, style: bg }) { mut v =>
+        v.text("glyph", glyph, ink)
+    }
+    v.on_click(action.clone())
+    v.describe_click_label(name)
+}
+
+pub fn desktop_click(search: bool) -> Action { if search { .Focus } else { .Close } }
+
+pub fn desktop(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId) {
+    let g = desktop_layout(s, v.width(), v.height())
+    let glass = v.style(ui.Style { radius: 21.0, border_w: 1.0, border: .Some(ui.Color.srgb(255, 255, 255, 0.22)),
+        bg: .Some(ui.Color.srgb(235, 241, 255, 0.13)), clip_children: true })
+    let field = v.style(ui.Style { bg: .Some(ui.Color.srgb(255, 255, 255, 0.0)), color: .Some(ui.Color.srgb(255, 255, 255, 1.0)) })
+    v.row("header", ui.Box { h: .Fixed(g.band), align: .Center }) { mut v =>
+        v.text_box("balance", "", .Fixed(g.wing), .Fixed(1.0), hint)
+        v.row("search", ui.Box { w: .Fixed(g.search), h: .Fixed(42.0), align: .Center, style: glass }) { mut v =>
+            v.text_box("lens", "🔍︎", .Fixed(40.0), .Fixed(22.0), hint)
+            v.field("query", "Apps suchen", s.query, ui.FieldSpec {
+                w: .Fixed(g.search - 54.0), h: .Fixed(g.field_height), font: .Some(ui.Font { size_pt: 16.0 }), style: field
+            }) { move value => .Query { value: move value } }
+        }
+        v.on_click(desktop_click(true))
+        v.row("tools", ui.Box { w: .Fixed(g.wing), align: .Center, justify: .End, gap: 8.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
+            if s.refresh_button { round_tool(mut v, "reload", "↻", "Apps neu einlesen", .Refresh) }
+            round_tool(mut v, "settings", "⚙", "Einstellungen", .Settings)
+        }
+    }
+    draw_grid(s, mut v, g)
+    v.col("footer", ui.Box { h: .Fixed(g.band), justify: .Center, align: .Center }) { mut v =>
+        if page_count(s) > 1 { dots(s, mut v) }
+        if s.hits.is_empty() || s.loading || s.pending || s.failed || s.incomplete ||
+            s.damaged || s.write_error || s.conflict || s.icon_error {
+            v.text_box("hint", status_text(s), .Fill, .Fixed(36.0), hint)
+        }
+    }
+}

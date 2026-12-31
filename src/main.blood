@@ -53,8 +53,18 @@ priv fn position(mut sh: ui.Window, fallback_w: f32, fallback_h: f32) -> (f32, f
 }
 
 pub fn fit_grid(mut s: Launcher, width: f32, height: f32) {
-    let columns = std.num.max(1u64, std.num.min(10u64, width.to_u64() / 154))
-    let lines = std.num.max(1u64, std.num.min(7u64, (std.num.max(300u64, height.to_u64()) - 162) / 132))
+    resize_grid(mut s, width, height, 10, 7, 162)
+}
+
+// The compact toolbar leaves 32 more points for desktop rows.
+pub fn fit_desktop(mut s: Launcher, width: f32, height: f32) {
+    resize_grid(mut s, width, height, 7, 5, 130)
+    s.panel_rows = settings_layout(width, height).rows
+}
+
+priv fn resize_grid(mut s: Launcher, width: f32, height: f32, max_cols: u64, max_rows: u64, chrome: u64) {
+    let columns = std.num.max(1u64, std.num.min(max_cols, width.to_u64() / 154))
+    let lines = std.num.max(1u64, std.num.min(max_rows, (std.num.max(300u64, height.to_u64()) - chrome) / 132))
     if columns == s.columns && lines == s.lines { return }
     s.columns = columns
     s.lines = lines
@@ -64,11 +74,12 @@ pub fn fit_grid(mut s: Launcher, width: f32, height: f32) {
 }
 
 pub fn prepare_reopen(mut s: Launcher, visible: bool, width: f32, height: f32) {
-    fit_grid(mut s, width, height)
-    let showing_hidden = s.page == 2
+    if s.page == 2 { switch_page(mut s, 0) }
+    if s.panel_rows > 0 { fit_desktop(mut s, width, height) }
+    else { fit_grid(mut s, width, height) }
     s.page = 0
-    if !visible { s.query = "" }
-    if !visible || showing_hidden {
+    if !visible {
+        s.query = ""
         refilter(mut s)
     } else {
         reset_motion(mut s)
@@ -104,7 +115,9 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     restore(mut s)
     let _ = sh.set_dock_icon_visible(true)
     let (width, height) = position(mut sh, 960.0, 680.0)
-    fit_grid(mut s, width, height)
+    fit_desktop(mut s, width, height)
+    s.wallpaper = backdrop(mut sh)
+    defer sh.release_image(s.wallpaper)
     let scene = ui.Scene.open<Action>(512, width, height)
     defer scene.close()
     let local = MacApps.begin(std.bytes.of_str("/Applications"))
@@ -258,4 +271,31 @@ pub fn completed_launch(mut s: Launcher, state: i32) -> bool {
 
 pub fn focus_target(_previous: i32, front: i32) -> i32 {
     if front > 0 { front } else { 0 }
+}
+
+// A small, smooth colour field, uploaded once and scaled by the renderer.
+priv fn light(x: f32, y: f32) -> f32 {
+    let d: f32 = 1.0 + x * x + y * y
+    1.0 / (d * d)
+}
+
+priv fn backdrop(mut sh: ui.Window) -> ui.ImageId needs { ui.WindowHost } {
+    provide { std.mem.Arena } {
+        let pixels: [u8] = std.slice.new<u8>(163840, 0)
+        for y in 0..160u64 {
+            for x in 0..256u64 {
+                let u = x.to_f32()
+                let v = y.to_f32()
+                let blue = light((u - 48.0) / 116.0, (v - 28.0) / 98.0)
+                let violet = light((u - 214.0) / 114.0, (v - 105.0) / 93.0)
+                let glow = light((u - 120.0) / 80.0, (v + 20.0) / 80.0)
+                let i = (y * 256 + x) * 4
+                pixels[i] = (16.0f32 + blue * 18.0 + violet * 67.0 + glow * 29.0).to_u32().to_u8()
+                pixels[i + 1] = (20.0f32 + blue * 62.0 + violet * 28.0 + glow * 34.0).to_u32().to_u8()
+                pixels[i + 2] = (42.0f32 + blue * 89.0 + violet * 88.0 + glow * 35.0).to_u32().to_u8()
+                pixels[i + 3] = 255
+            }
+        }
+        sh.upload_image(pixels, 256, 160)
+    }
 }

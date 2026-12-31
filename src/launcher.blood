@@ -7,6 +7,9 @@ pub enum Action {
     Turn { number: u64 }
     Close
     Settings
+    Appearance
+    Done
+    Panel
     Hidden
     About
     Back
@@ -24,6 +27,10 @@ pub enum Action {
 }
 
 pub struct Launcher {
+    wallpaper: ui.ImageId
+    panel_rows: u64 = 0
+    saved_columns: u64 = 0
+    saved_lines: u64 = 0
     hidden: std.Vec<App>
     before_edit: std.Vec<App>
     editing_hidden: bool = false
@@ -79,7 +86,7 @@ pub struct Launcher {
 }
 
 pub fn launcher() -> Launcher {
-    Launcher { before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
+    Launcher { wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
 }
 
 pub fn refilter(mut s: Launcher) {
@@ -242,150 +249,52 @@ pub fn status_text(s: Launcher) -> str {
     "Pfeiltasten zum Auswählen     ↵  Öffnen     esc  Schließen"
 }
 
-priv fn tile(s: Launcher, mut v: ui.View<Action>, i: u64, label: ui.StyleId) {
-    let active = i == s.selected
-    let surface = v.style(ui.Style {
-        radius: 19.0, border_w: if active { 1.5 } else { 0.0 },
-        border: .Some(ui.Color.srgb(255, 104, 119, 1.0)),
-        bg: .Some(ui.Color.srgb(255, 109, 125, if active { 0.15 } else { 0.0 })),
-        hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.10)), clip_children: true
-    })
-    let slot = i - s.first * s.columns
-    v.col_ix(i, ui.Box { w: .Fixed(128.0), h: .Fixed(120.0), align: .Center, justify: .Center, gap: 6.0, style: surface }) { mut v =>
-        if slot < s.icons.len() && !s.icons[slot].is_none() {
-            v.image("icon", ui.Size.new(if s.page == 2 { 56.0 } else { 76.0 }, if s.page == 2 { 56.0 } else { 76.0 }), s.icons[slot])
-        } else {
-            v.text_box("missing", "◇", .Fixed(56.0), .Fixed(56.0), label)
-        }
-        v.text_box("name", s.hits[i].name, .Fixed(118.0), .Fixed(18.0), label)
-        if s.page == 2 { v.text("restore", "Einblenden", label) }
-    }
-    if s.page == 2 {
-        v.on_click(.Restore { index: i })
-    } else {
-        v.on_click(.Pick { index: i })
-        v.on_right_click(.Context { index: i })
-    }
-    if s.page == 2 { v.describe_click_label(std.text.concat("Einblenden · ", s.hits[i].name)) }
-    else { v.describe_click_label(s.hits[i].name) }
-}
-
-priv fn dot_label(index: u64) -> str {
-    let text: str = "Seite "
-    let divisor: u64 = 1
-    while index / divisor >= 10 { divisor *= 10 }
-    while divisor > 0 {
-        text.push_byte(48u8 + ((index / divisor) % 10).to_u8())
-        divisor /= 10
-    }
-    text
-}
-
-priv fn dots(s: Launcher, mut v: ui.View<Action>) {
-    let count = page_count(s)
-    let current = s.first / s.lines
-    let visible = std.num.min(17u64, count)
-    let start = std.num.min(count - visible, std.num.max(8u64, current) - 8)
-    let font = ui.Font { size_pt: 12.0, align: .Center }
-    let lit = v.style(ui.Style { font: font, color: .Some(ui.Color.srgb(255, 255, 255, 0.96)) })
-    let dim = v.style(ui.Style { font: font, color: .Some(ui.Color.srgb(255, 255, 255, 0.36)) })
-    let target = v.style(ui.Style { radius: 11.0, hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.10)) })
-    v.row("pages", ui.Box { align: .Center, justify: .Center, h: .Fixed(24.0) }) { mut v =>
-        for i in start..start + visible {
-            v.col_ix(i, ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), justify: .Center, align: .Center, style: target }) { mut v =>
-                v.text("dot", "●", if current == i { lit } else { dim })
-            }
-            v.on_click(.Turn { number: i })
-            v.describe_click_label(dot_label(i + 1))
-        }
-    }
-}
-
-priv fn draw_grid(s: Launcher, mut v: ui.View<Action>, label: ui.StyleId) {
-    let cols = s.columns.to_f32()
-    let lines = s.lines.to_f32()
-    let pitch = (v.width() - 72.0) / cols
-    let spacing = (v.height() - 170.0) / lines
-    let dx: f32 = if s.page == 2 { 16.0 } else if pitch > 182.0 { 54.0 } else if pitch < 136.0 { 8.0 } else { pitch - 128.0 }
-    let dy: f32 = if s.page == 2 { 12.0 } else if spacing > 158.0 { 38.0 } else if spacing < 130.0 { 10.0 } else { spacing - 120.0 }
-    let span = cols * 128.0 + (cols - 1.0) * dx
-    // Offset only the grid. The field, toolbar and page controls stay still.
-    let inset = ui.Insets {
-        left: if s.shift > 0.0 { 2.0 * s.shift } else { 0.0 },
-        right: if s.shift < 0.0 { -2.0 * s.shift } else { 0.0 },
-        top: 0.0, bottom: 0.0, specified: true
-    }
-    v.col("grid", ui.Box { gap: dy, align: .Center, pad: inset }) { mut v =>
-        for r in 0..s.lines {
-            v.row_ix(r, ui.Box { w: .Fixed(span), h: .Fixed(120.0), gap: dx }) { mut v =>
-                for c in 0..s.columns {
-                    let i = (s.first + r) * s.columns + c
-                    if i < s.hits.len() { tile(s, mut v, i, label) }
-                }
-            }
-        }
-    }
+priv fn focus_query(mut cmds: ui.Cmds<Action>) {
+    cmds.focus(ui.key("pad").child("content").child("header").child("search").child("query"))
 }
 
 impl ui.App<Action> for Launcher {
     fn draw(s: Launcher, mut v: ui.View<Action>) {
-        let white = ui.Color.srgb(249, 249, 252, 1.0)
-        let label = v.style(ui.Style { color: .Some(white), font: ui.Font { size_pt: 13.0, align: .Center, face: ui.FACE_MEDIUM } })
-        let hint = v.style(ui.Style { color: .Some(ui.Color.srgb(201, 202, 212, 1.0)), font: ui.Font { size_pt: 14.0, align: .Center } })
-        let bg = v.style(ui.Style { bg: .Some(ui.Color.srgb(26, 26, 33, 1.0)) })
-        let field = v.style(ui.Style {
-            bg: .Some(ui.Color.srgb(255, 255, 255, 0.08)), radius: 11.0, border_w: 1.0,
-            border: .Some(ui.Color.srgb(255, 255, 255, 0.16)), color: .Some(white)
-        })
-        v.col("pad", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 14.0, style: bg }) { mut v =>
-            if s.page == 1 || s.page == 3 || s.page == 4 {
-                settings_view(s, mut v, hint)
-            } else {
-            if s.page == 0 {
-            v.row("tools", ui.Box { align: .Center, justify: .End, gap: 12.0, max_w: 1440.0 }.with_pad_xy(32.0, 0.0)) { mut v =>
-                if s.refresh_button { v.button("reload", "↻", .Refresh); v.describe_click_label("Apps neu einlesen") }
-                v.button("settings", "⚙", .Settings)
-                v.describe_click_label("Einstellungen")
-            }
-            v.field("query", "Apps suchen", s.query, ui.FieldSpec {
-                w: .Fixed(280.0), h: .Fixed(34.0), font: .Some(ui.Font { size_pt: 15.0, align: .Center }), style: field
-            }) { move value => .Query { value: move value } }
-            } else {
-                v.row("hidden", ui.Box { justify: .Center, align: .Center, gap: 24.0 }) { mut v =>
-                    v.button("back", "‹ Einstellungen", .Back)
-                    v.text("title", "Ausgeblendete Apps", label)
-                }
-            }
-            draw_grid(s, mut v, label)
-            if s.page == 0 && page_count(s) > 1 { dots(s, mut v) }
-            if s.page == 2 || s.hits.is_empty() || s.loading || s.pending || s.failed || s.incomplete ||
-                s.damaged || s.write_error || s.conflict || s.icon_error {
-                v.text("hint", status_text(s), hint)
-            }
+        let hint = v.style(ui.Style { color: .Some(ui.Color.srgb(214, 221, 239, 1.0)), font: ui.Font { size_pt: 14.0, align: .Center } })
+        let bg = v.style(ui.Style { bg: .Some(ui.Color.srgb(27, 35, 65, 1.0)) })
+        let w = v.width()
+        let h = v.height()
+        // The image and content share the same full-window rectangle.
+        v.stack("pad", ui.Box { h: .Fill, style: bg }) { mut v =>
+            v.image("sky", ui.Size.new(w, h), s.wallpaper)
+            v.col("content", ui.Box { h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
+                if s.page == 0 { desktop(s, mut v, hint) }
+                else { settings_view(s, mut v, hint) }
             }
         }
-        v.on_click(.Close)
+        v.on_click(desktop_click(false))
     }
 
     fn on(mut s: Launcher, msg: Action, mut cmds: ui.Cmds<Action>) {
         match msg {
-            .Focus => cmds.focus(ui.key("pad").child("query"))
+            .Focus => focus_query(mut cmds)
             .Close => {
-                if s.page == 0 { s.closing = true } else { back(mut s) }
+                if s.page == 0 { s.closing = true } else { back(mut s); if s.page == 0 { focus_query(mut cmds) } }
             }
             .Back => {
                 back(mut s)
-                if s.page == 0 { cmds.focus(ui.key("pad").child("query")) }
+                if s.page == 0 { focus_query(mut cmds) }
             }
-            .Settings => s.page = 1
-            .About => s.page = 3
-            .Hidden => { s.page = 2; refilter(mut s) }
+            .Panel => {}
+            .Done => {
+                switch_page(mut s, 0)
+                focus_query(mut cmds)
+            }
+            .Settings => switch_page(mut s, 1)
+            .Appearance => switch_page(mut s, 5)
+            .About => switch_page(mut s, 3)
+            .Hidden => switch_page(mut s, 2)
             .Context { index } => {
                 if index < s.hits.len() && !s.pending { s.selected = index; s.page = 4 }
             }
             .Hide => {
                 hide_current(mut s)
-                cmds.focus(ui.key("pad").child("query"))
+                focus_query(mut cmds)
             }
             .Restore { index } => unhide(mut s, index)
             .Refresh => { if !s.loading { s.refresh = true } }
@@ -402,7 +311,7 @@ impl ui.App<Action> for Launcher {
             }
             .Turn { number } => {
                 turn(mut s, number)
-                cmds.focus(ui.key("pad").child("query"))
+                focus_query(mut cmds)
             }
             .Pick { index } => {
                 if s.page == 0 && index < s.hits.len() && !s.pending {
@@ -415,9 +324,28 @@ impl ui.App<Action> for Launcher {
 }
 
 pub fn back(mut s: Launcher) {
-    let old = s.page
-    s.page = if old == 2 || old == 3 { 1 } else { 0 }
-    if old == 2 { refilter(mut s) }
+    let target: u32 = if s.page == 2 || s.page == 3 || s.page == 5 { 1 } else { 0 }
+    switch_page(mut s, target)
+}
+
+// The hidden list uses the existing arrow, scroll and icon window logic
+// with one app per row. Restore the desktop before filtering again.
+pub fn switch_page(mut s: Launcher, target: u32) {
+    if target == s.page { return }
+    let was_hidden = s.page == 2
+    if was_hidden && s.saved_columns > 0 {
+        s.columns = s.saved_columns
+        s.lines = s.saved_lines
+        s.saved_columns = 0
+    }
+    if target == 2 {
+        s.saved_columns = s.columns
+        s.saved_lines = s.lines
+        s.columns = 1
+        s.lines = std.num.max(1u64, s.panel_rows)
+    }
+    s.page = target
+    if was_hidden || target == 2 { refilter(mut s) }
 }
 
 // One rollback point for all edits delivered in the same event batch.
@@ -470,41 +398,5 @@ pub fn publish(mut s: Launcher, raw: [App], failed: bool) {
             }
             break
         }
-    }
-}
-
-priv fn settings_view(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId) {
-    let title = v.style(ui.Style { font: ui.Font { size_pt: 24.0, face: ui.FACE_SEMIBOLD },
-        color: .Some(ui.Color.srgb(255, 255, 255, 1.0)) })
-    let panel = v.style(ui.Style { radius: 24.0, bg: .Some(ui.Color.srgb(40, 40, 49, 1.0)) })
-    v.col("settings", ui.Box { align: .Center, gap: 18.0, max_w: 580.0, style: panel }.with_pad_xy(32.0, 32.0)) { mut v =>
-        if s.page == 4 {
-            if s.selected < s.hits.len() { v.text("title", s.hits[s.selected].name, title) }
-            v.button("hide", "Aus BloodPad ausblenden", .Hide)
-        } else if s.page == 1 {
-            v.text("title", "Einstellungen", title)
-            v.button("hidden", "Ausgeblendete Apps", .Hidden)
-            v.button("icon", if s.classic { "App-Symbol · Classic" } else { "App-Symbol · Ruby" }, .ToggleIcon)
-            v.button("refresh", if s.refresh_button { "Aktualisieren-Button anzeigen · Ein" } else { "Aktualisieren-Button anzeigen · Aus" }, .ToggleRefresh)
-            v.button("scan", if s.loading { "Apps werden eingelesen …" } else { "Apps neu einlesen" }, .Refresh)
-            v.row("keys", ui.Box { align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
-                v.text("label", "Globales Kürzel", hint)
-                v.button("none", if s.hotkey == 0 { "✓ Aus" } else { "Aus" }, .Shortcut { choice: 0 })
-                v.button("b", if s.hotkey == 1 { "✓ ⌃⌥B" } else { "⌃⌥B" }, .Shortcut { choice: 1 })
-                v.button("p", if s.hotkey == 2 { "✓ ⌃⌥P" } else { "⌃⌥P" }, .Shortcut { choice: 2 })
-            }
-            v.button("about", "Über BloodPad", .About)
-            v.button("quit", "BloodPad beenden", .Quit)
-        } else {
-            v.text("title", std.text.concat("BloodPad ", s.version), title)
-            v.text("when", s.stamp, hint)
-            v.text("result", if s.checking { "Prüfung läuft …" } else { s.result }, hint)
-            if s.notes.len > 0 { v.text_box("notes", s.notes, .Fill, .Fixed(66.0), hint) }
-            if s.newer { v.button("release", "Release öffnen", .Release) }
-            v.button("check", "Nach Updates suchen", .Check)
-            v.button("daily", if s.daily { "Täglich prüfen · Ein" } else { "Täglich prüfen · Aus" }, .Automatic)
-        }
-        if s.damaged || s.write_error || s.conflict || s.icon_error { v.text("warning", status_text(s), hint) }
-        v.button("back", "Zurück", .Back)
     }
 }

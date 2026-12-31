@@ -1,0 +1,157 @@
+namespace bloodpad
+
+pub struct SettingsLayout {
+    width: f32
+    height: f32
+    side: f32
+    pad: f32
+    body: f32
+    rows: u64
+    compact: bool
+}
+
+pub fn settings_layout(w: f32, h: f32) -> SettingsLayout {
+    let width = smaller(800.0, w - 24.0)
+    let height = smaller(520.0, h - 24.0)
+    let compact = width < 660.0
+    let side: f32 = if width < 520.0 { 120.0 } else if compact { 160.0 } else { 208.0 }
+    let pad: f32 = if compact || height < 460.0 { 12.0 } else { 24.0 }
+    let rows = std.num.max(1u64, (std.num.max(200u64, height.to_u64()) - 152) / 46)
+    SettingsLayout { width: width, height: height, side: side, pad: pad,
+        body: width - side - 2.0 * pad, rows: rows, compact: compact }
+}
+
+pub fn shortcut_text(value: str, active: bool) -> str {
+    if active { std.text.concat("✓ ", value) } else { value.clone() }
+}
+
+pub fn restore_label(name: str) -> str { std.text.concat("Einblenden · ", name) }
+
+priv fn control(mut v: ui.View<Action>, id: str, text: str, width: f32, active: bool, action: Action) {
+    let bg = v.style(ui.Style { radius: 8.0,
+        bg: .Some(if active { ui.Color.srgb(32, 113, 226, 1.0) } else { ui.Color.srgb(255, 255, 255, 0.11) }),
+        hover_bg: .Some(if active { ui.Color.srgb(45, 131, 247, 1.0) } else { ui.Color.srgb(255, 255, 255, 0.19) }) })
+    let ink = v.style(ui.Style { color: .Some(ui.Color.srgb(249, 250, 255, 1.0)),
+        font: ui.Font { size_pt: 13.0, align: .Center, face: ui.FACE_MEDIUM } })
+    v.col(id, ui.Box { w: .Fixed(width), h: .Fixed(29.0), align: .Center, justify: .Center, style: bg }) { mut v =>
+        v.text("value", text, ink)
+    }
+    v.on_click(action.clone())
+    v.describe_click_label(text)
+}
+
+priv fn category(mut v: ui.View<Action>, id: str, name: str, active: bool, action: Action, ink: ui.StyleId) {
+    let bg = v.style(ui.Style { radius: 9.0,
+        bg: .Some(ui.Color.srgb(36, 112, 218, if active { 1.0 } else { 0.0 })),
+        hover_bg: .Some(if active { ui.Color.srgb(43, 124, 234, 1.0) } else { ui.Color.srgb(255, 255, 255, 0.08) }) })
+    v.row(id, ui.Box { h: .Fixed(36.0), align: .Center, style: bg }.with_pad_xy(8.0, 0.0)) { mut v =>
+        v.text("category", name, ink)
+    }
+    v.on_click(action.clone())
+    v.describe_click_label(name)
+}
+
+priv fn option_row(mut v: ui.View<Action>, id: str, name: str, value: str, active: bool, action: Action, ink: ui.StyleId) {
+    v.row(id, ui.Box { h: .Fixed(46.0), align: .Center }.with_pad_xy(10.0, 0.0)) { mut v =>
+        v.text_box("name", name, .Fill, .Fixed(20.0), ink)
+        control(mut v, "change", value, 104.0, active, action)
+    }
+}
+
+priv fn hidden_rows(s: Launcher, mut v: ui.View<Action>, ink: ui.StyleId) {
+    let selected = v.style(ui.Style { radius: 9.0, bg: .Some(ui.Color.srgb(74, 145, 255, 0.18)) })
+    let plain = v.style(ui.Style { radius: 9.0 })
+    let end = std.num.min(s.hits.len(), s.first + s.lines)
+    for i in s.first..end {
+        let slot = i - s.first
+        v.row_ix(i, ui.Box { h: .Fixed(46.0), gap: 8.0, align: .Center,
+            style: if i == s.selected { selected } else { plain } }.with_pad_xy(10.0, 0.0)) { mut v =>
+            if slot < s.icons.len() && !s.icons[slot].is_none() {
+                v.image("icon", ui.Size.new(30.0, 30.0), s.icons[slot])
+            }
+            v.text_box("app", s.hits[i].name, .Fill, .Fixed(20.0), ink)
+            if !s.damaged {
+                control(mut v, "restore", "Einblenden", 94.0, false, .Restore { index: i })
+                v.describe_click_label(restore_label(s.hits[i].name))
+            }
+        }
+    }
+}
+
+priv fn options(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, ink: ui.StyleId, hint: ui.StyleId) {
+    if s.page == 1 {
+        v.row("keys", ui.Box { h: .Fixed(46.0), align: .Center, gap: 4.0 }.with_pad_xy(10.0, 0.0)) { mut v =>
+            v.text_box("label", if g.compact { "Kürzel" } else { "Globales Kürzel" }, .Fill, .Fixed(20.0), ink)
+            control(mut v, "none", shortcut_text("Aus", s.hotkey == 0), 54.0, s.hotkey == 0, .Shortcut { choice: 0 })
+            control(mut v, "b", shortcut_text("⌃⌥B", s.hotkey == 1), 66.0, s.hotkey == 1, .Shortcut { choice: 1 })
+            control(mut v, "p", shortcut_text("⌃⌥P", s.hotkey == 2), 66.0, s.hotkey == 2, .Shortcut { choice: 2 })
+        }
+        if s.loading { v.text_box("loading", "Apps werden eingelesen …", .Fill, .Fixed(46.0), hint) }
+        else { option_row(mut v, "scan", "App-Liste", "Neu einlesen", false, .Refresh, ink) }
+        option_row(mut v, "quit", "BloodPad", "Beenden", false, .Quit, ink)
+    } else if s.page == 5 {
+        option_row(mut v, "icon", "App-Symbol", if s.classic { "Classic" } else { "Ruby" }, false, .ToggleIcon, ink)
+        option_row(mut v, "refresh", if g.compact { "Taste ↻" } else { "Aktualisieren-Taste anzeigen" },
+            if s.refresh_button { "Ein" } else { "Aus" }, s.refresh_button, .ToggleRefresh, ink)
+    } else if s.page == 2 {
+        hidden_rows(s, mut v, ink)
+    } else {
+        option_row(mut v, "daily", "Täglich prüfen", if s.daily { "Ein" } else { "Aus" }, s.daily, .Automatic, ink)
+        if !s.checking { option_row(mut v, "check", "Updates", "Jetzt prüfen", false, .Check, ink) }
+        if s.newer { option_row(mut v, "release", "Neue Version", "Öffnen", true, .Release, ink) }
+    }
+}
+
+pub fn settings_view(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId) {
+    let g = settings_layout(v.width(), v.height())
+    let white = ui.Color.srgb(246, 247, 252, 1.0)
+    let title = v.style(ui.Style { font: ui.Font { size_pt: if g.compact { 17.0 } else { 21.0 }, face: ui.FACE_SEMIBOLD }, color: .Some(white) })
+    let ink = v.style(ui.Style { font: ui.Font { size_pt: if g.compact { 13.0 } else { 14.0 }, face: ui.FACE_MEDIUM }, color: .Some(white) })
+    let panel = v.style(ui.Style { radius: 20.0, clip_children: true, border_w: 1.0,
+        border: .Some(ui.Color.srgb(255, 255, 255, 0.16)), bg: .Some(ui.Color.srgb(35, 37, 46, 1.0)) })
+    let sidebar = v.style(ui.Style { bg: .Some(ui.Color.srgb(23, 26, 36, 1.0)) })
+    let group = v.style(ui.Style { radius: 12.0, bg: .Some(ui.Color.srgb(255, 255, 255, 0.065)),
+        border_w: 1.0, border: .Some(ui.Color.srgb(255, 255, 255, 0.08)) })
+    let warning = s.damaged || s.write_error || s.conflict || s.icon_error
+    if s.page == 4 {
+        v.col("context", ui.Box { w: .Fixed(smaller(400.0, g.width)), align: .Center, gap: 16.0, style: panel }.with_pad_xy(20.0, 20.0)) { mut v =>
+            if s.selected < s.hits.len() { v.text_box("title", s.hits[s.selected].name, .Fill, .Fixed(30.0), title) }
+            if !s.damaged { control(mut v, "hide", "Aus BloodPad ausblenden", 206.0, true, .Hide) }
+            if warning { v.text_box("warning", status_text(s), .Fill, .Fixed(48.0), hint) }
+            control(mut v, "back", "Zurück", 92.0, false, .Back)
+        }
+        v.on_click(.Panel)
+        return
+    }
+    let heading: str = if s.page == 1 { "Allgemein" } else if s.page == 5 { "Darstellung" }
+        else if s.page == 2 { "Ausgeblendete Apps" } else { "Über & Updates" }
+    v.row("settings", ui.Box { w: .Fixed(g.width), h: .Fixed(g.height), style: panel }) { mut v =>
+        v.col("sidebar", ui.Box { w: .Fixed(g.side), h: .Fill, gap: 6.0, style: sidebar }.with_pad_xy(8.0, g.pad)) { mut v =>
+            v.text_box("brand", "BloodPad", .Fill, .Fixed(44.0), title)
+            category(mut v, "main", "Allgemein", s.page == 1, .Settings, ink)
+            category(mut v, "look", "Darstellung", s.page == 5, .Appearance, ink)
+            category(mut v, "hidden", if g.compact { "Versteckt" } else { "Ausgeblendete Apps" }, s.page == 2, .Hidden, ink)
+            category(mut v, "about", if g.compact { "Updates" } else { "Über & Updates" }, s.page == 3, .About, ink)
+            control(mut v, "back", "‹  Zurück", 92.0, false, .Back)
+        }
+        v.col("body", ui.Box { w: .Fixed(g.body + g.pad * 2.0), h: .Fill, gap: if g.height < 490.0 { 6.0 } else { 12.0 } }.with_pad_xy(g.pad, g.pad)) { mut v =>
+            v.row("heading", ui.Box { h: .Fixed(40.0), align: .Center }) { mut v =>
+                v.text_box("title", heading, .Fill, .Fixed(30.0), title)
+                round_tool(mut v, "close", "×", "Einstellungen schließen", .Done)
+            }
+            v.col("group", ui.Box { style: group }) { mut v =>
+                options(s, mut v, g, ink, hint)
+            }
+            if warning || s.page == 2 || (s.page == 1 && s.incomplete) {
+                v.text_box("status", status_text(s), .Fill, .Fixed(40.0), hint)
+            }
+            if s.page == 3 {
+                v.text_box("version", std.text.concat("BloodPad ", s.version), .Fill, .Fixed(20.0), ink)
+                v.text_box("stamp", s.stamp, .Fill, .Fixed(20.0), hint)
+                v.text_box("result", if s.checking { "Prüfung läuft …" } else { s.result }, .Fill, .Fixed(36.0), hint)
+                if s.notes.len > 0 { v.text_box("notes", s.notes, .Fill, .Fixed(66.0), hint) }
+            }
+        }
+    }
+    v.on_click(.Panel)
+}
