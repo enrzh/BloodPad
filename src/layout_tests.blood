@@ -95,3 +95,46 @@ test "search field stays inside the 1080 point viewport" {
     assert y + g.field_height <= 1080.0
     assert (g.margin + g.band) * 2.0 + g.row * s.lines.to_f32() == 1080.0
 }
+
+test "settings leave room for compact controls and bound empty space" {
+    for w: f32 in [320.0f32, 400.0, 480.0, 720.0, 1440.0] {
+        for h: f32 in [300.0f32, 360.0, 480.0, 900.0] {
+            let g = settings_layout(w, h)
+            assert g.body >= 216.0
+            assert g.height <= 400.0 && g.height < h
+            assert g.rows.to_f32() * 46.0 + 104.0 + 2.0 * g.pad <= g.height
+        }
+    }
+}
+
+test "toolbar and all update actions fit alongside warnings" {
+    let s = launcher()
+    for w: f32 in [320.0f32, 480.0, 900.0] {
+        for h: f32 in [300.0f32, 407.0, 408.0, 600.0] {
+            let g = settings_layout(w, h)
+            let chrome = 2.0 * g.pad + 34.0 + 5.0 * g.gap
+            assert chrome + 3.0 * g.row + 2.0 + 36.0 + 20.0 + 24.0 + 16.0 <= g.height
+            assert 2.0 * g.pad + 34.0 + 4.0 * 36.0 + 7.0 * 6.0 + 1.0 + 30.0 <= g.height
+            let d = desktop_layout(s, w, h)
+            assert d.wing >= 2.0 * 34.0 + 8.0 + 24.0 && d.search > 54.0
+        }
+    }
+}
+
+test "hidden apps use the single word sidebar label and full heading" {
+    for w: f32 in [1920.0f32, 480.0, 320.0] {
+        let g = settings_layout(w, 1080.0)
+        assert hidden_label(g, true) == "Versteckt"
+        assert hidden_label(g, false) == "Ausgeblendete Apps"
+    }
+}
+
+test "settings cap at 360 points with full size update rows" {
+    for h: f32 in [1080.0f32, 384.0, 383.0] {
+        let g = settings_layout(1920.0, h)
+        assert g.height == smaller(360.0, h - 24.0)
+        if h >= 384.0 { assert g.row == 52.0 && g.gap >= 6.0 }
+        let chrome = 2.0 * g.pad + 34.0 + 5.0 * g.gap
+        assert chrome + 3.0 * g.row + 2.0 + 36.0 + 20.0 + 24.0 + 16.0 <= g.height
+    }
+}

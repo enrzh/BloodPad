@@ -27,6 +27,7 @@ pub enum Action {
 }
 
 pub struct Launcher {
+    symbols: std.Vec<ui.ImageId>
     wallpaper: ui.ImageId
     panel_rows: u64 = 0
     saved_columns: u64 = 0
@@ -86,7 +87,7 @@ pub struct Launcher {
 }
 
 pub fn launcher() -> Launcher {
-    Launcher { wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
+    Launcher { symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
 }
 
 pub fn refilter(mut s: Launcher) {

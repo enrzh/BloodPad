@@ -32,7 +32,9 @@ int32_t bp_open(const uint8_t *path, size_t length, BPCompletion done, void *con
 BPData *bp_begin(const uint8_t *root, size_t length);
 int32_t bp_ready(const BPData *task);
 BPData *bp_result(const BPData *task);
-// Main thread, 128 x 128 straight-alpha sRGB RGBA8.
+// Main thread, 64 x 64 straight-alpha RGBA8 system symbol.
+int32_t bp_symbol(uint32_t index, uint8_t *out, size_t capacity);
+// Main thread, 128 x 128 straight-alpha sRGB RGBA8 app icon.
 int32_t bp_pixels(const uint8_t *path, size_t length, uint8_t *out, size_t capacity);
 // Main thread single-flight adapter to bp_open. State 0 pending, 1 OK, -1 failed.
 int32_t bp_launch(const uint8_t *path, size_t length);

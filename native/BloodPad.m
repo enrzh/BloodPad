@@ -483,3 +483,56 @@ BPData *bp_checked(void) {
 int32_t bp_release_page(void) {
     return releasePage && [NSWorkspace.sharedWorkspace openURL:releasePage];
 }
+// Keep in sync with load_symbols. Render the template only once, without
+// a view or a window. Alignment insets vary between SF Symbols releases.
+int32_t bp_symbol(uint32_t index, uint8_t *out, size_t capacity) {
+    @autoreleasepool {
+        NSArray *names = @[@"magnifyingglass", @"arrow.clockwise", @"gearshape",
+            @"xmark", @"chevron.left", @"app.dashed", @"slider.horizontal.3",
+            @"eye.slash", @"info.circle", @"checkmark"];
+        if (!NSThread.isMainThread || index >= names.count || !out || capacity < 64*64*4) return 0;
+        NSImage *image = nil;
+        if (@available(macOS 11.0, *)) {
+            image = [NSImage imageWithSystemSymbolName:names[index] accessibilityDescription:nil];
+            if (!image) {
+                NSArray *alternates = @[@"magnifyingglass.circle", @"arrow.counterclockwise", @"gear",
+                    @"xmark.circle", @"arrow.left", @"square.grid.2x2", @"paintbrush",
+                    @"eye", @"questionmark.circle", @"checkmark.circle"];
+                image = [NSImage imageWithSystemSymbolName:alternates[index] accessibilityDescription:nil];
+            }
+            NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration
+                configurationWithPointSize:48 weight:NSFontWeightMedium];
+            image = [image imageWithSymbolConfiguration:config] ?: image;
+        }
+        CGFloat extent = MAX(image.size.width, image.size.height);
+        if (!extent) return 0;
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+            pixelsWide:64 pixelsHigh:64 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+            isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bitmapFormat:0
+            bytesPerRow:256 bitsPerPixel:32];
+        NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+        if (!ctx) return 0;
+        CGFloat w = image.size.width * 60 / extent, h = image.size.height * 60 / extent;
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = ctx;
+        NSRectFillUsingOperation(NSMakeRect(0,0,64,64), NSCompositingOperationClear);
+        [image drawInRect:NSMakeRect(32-w/2,32-h/2,w,h) fromRect:NSZeroRect
+                operation:NSCompositingOperationSourceOver fraction:1];
+        [NSGraphicsContext restoreGraphicsState];
+
+        int l = 64, r = -1, t = 64, b = -1;
+        const uint8_t *src = rep.bitmapData;
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) {
+            if (src[(y*64+x)*4+3] < 32) continue;
+            l = MIN(l,x); r = MAX(r,x); t = MIN(t,y); b = MAX(b,y);
+        }
+        if (r < l) return 0;
+        int dx = (63-l-r)/2, dy = (63-t-b)/2;
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++, out += 4) {
+            int u = x-dx, v = y-dy;
+            out[0] = out[1] = out[2] = 255;
+            out[3] = u >= 0 && u < 64 && v >= 0 && v < 64 ? src[(v*64+u)*4+3] : 0;
+        }
+        return 1;
+    }
+}

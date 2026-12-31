@@ -5,6 +5,20 @@ priv fn paint(mut sh: ui.Window, mut scene: ui.Scene<Action>, s: Launcher) needs
     let _ = sh.present(mut scene, kind, true)
 }
 
+// Lens, reload, gear, close, back, missing app, appearance, hidden, info, check.
+priv fn load_symbols(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, MacApps } {
+    provide { std.mem.Arena } {
+        let pixels: [u8] = std.slice.new<u8>(16384, 0)
+        for i in 0..10u64 {
+            if MacApps.symbol(i.to_u32(), mut pixels) == 1 {
+                s.symbols.push(sh.upload_image(pixels, 64, 64))
+            } else {
+                s.symbols.push(ui.ImageId.none())
+            }
+        }
+    }
+}
+
 priv fn load_icons(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, MacApps } {
     let next = std.Vec.new<ui.ImageId>()
     let paths = std.Vec.new<str>()
@@ -118,6 +132,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     fit_desktop(mut s, width, height)
     s.wallpaper = backdrop(mut sh)
     defer sh.release_image(s.wallpaper)
+    load_symbols(mut sh, mut s)
     let scene = ui.Scene.open<Action>(512, width, height)
     defer scene.close()
     let local = MacApps.begin(std.bytes.of_str("/Applications"))
@@ -250,6 +265,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             if s.request || s.closing { break }
         }
     }
+    for id in s.symbols { if !id.is_none() { sh.release_image(id) } }
     if s.applied != 0 { let _ = sh.unregister_hotkey(1) }
     0u8
 }

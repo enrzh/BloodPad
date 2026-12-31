@@ -19,10 +19,27 @@ pub fn desktop_layout(s: Launcher, w: f32, h: f32) -> DesktopLayout {
     let band: f32 = 64.0
     let row = smaller(184.0, (h - 2.0 * band) / s.lines.to_f32())
     let icon = smaller(128.0, smaller(pitch - 14.0, row - 32.0))
-    let search = smaller(w * 0.56, if w < 640.0 { 220.0 } else { w * 0.35 })
+    let search = smaller(w - 200.0, if w < 640.0 { 220.0 } else { w * 0.35 })
     DesktopLayout { pitch: pitch, row: row, icon: icon, span: pitch * s.columns.to_f32(),
         band: band, margin: (h - row * s.lines.to_f32()) * 0.5 - band, field_height: 36.0,
         search: search, wing: (w - search) * 0.5 }
+}
+
+pub fn symbol(s: Launcher, mut v: ui.View<Action>, index: u64, size: f32) {
+    if index < s.symbols.len() && !s.symbols[index].is_none() {
+        v.image("symbol", ui.Size.new(size, size), s.symbols[index])
+    } else {
+        let fallback = v.style(ui.Style { radius: size * 0.24, border_w: 1.5,
+            border: .Some(ui.Color.srgb(255, 255, 255, 0.8)) })
+        v.col("outline", ui.Box { w: .Fixed(size), h: .Fixed(size), style: fallback }) { mut _v => }
+    }
+}
+
+pub fn missing_app(s: Launcher, mut v: ui.View<Action>, size: f32) {
+    let base = v.style(ui.Style { radius: size * 0.23, bg: .Some(ui.Color.srgb(142, 153, 175, 0.58)) })
+    v.col("missing", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: base }) { mut v =>
+        symbol(s, mut v, 5, size * 0.66)
+    }
 }
 
 priv fn tile(s: Launcher, mut v: ui.View<Action>, i: u64, g: DesktopLayout, label: ui.StyleId) {
@@ -38,7 +55,7 @@ priv fn tile(s: Launcher, mut v: ui.View<Action>, i: u64, g: DesktopLayout, labe
         if slot < s.icons.len() && !s.icons[slot].is_none() {
             v.image("icon", ui.Size.new(g.icon, g.icon), s.icons[slot])
         } else {
-            v.text_box("missing", "◇", .Fixed(g.icon), .Fixed(g.icon), label)
+            missing_app(s, mut v, g.icon)
         }
         v.text_box("name", s.hits[i].name, .Fixed(g.pitch - 12.0), .Fixed(20.0), label)
     }
@@ -64,14 +81,13 @@ priv fn dots(s: Launcher, mut v: ui.View<Action>) {
     let limit = std.num.min(17u64, v.width().to_u64() / 22)
     let visible = std.num.min(limit, count)
     let start = std.num.min(count - visible, std.num.max(limit / 2, current) - limit / 2)
-    let font = ui.Font { size_pt: 12.0, align: .Center }
-    let lit = v.style(ui.Style { font: font, color: .Some(ui.Color.srgb(255, 255, 255, 0.96)) })
-    let dim = v.style(ui.Style { font: font, color: .Some(ui.Color.srgb(255, 255, 255, 0.36)) })
+    let lit = v.style(ui.Style { radius: 4.0, bg: .Some(ui.Color.srgb(255, 255, 255, 0.96)) })
+    let dim = v.style(ui.Style { radius: 4.0, bg: .Some(ui.Color.srgb(255, 255, 255, 0.36)) })
     let target = v.style(ui.Style { radius: 11.0, hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.10)) })
     v.row("pages", ui.Box { align: .Center, justify: .Center, h: .Fixed(24.0) }) { mut v =>
         for i in start..start + visible {
             v.col_ix(i, ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), justify: .Center, align: .Center, style: target }) { mut v =>
-                v.text("dot", "●", if current == i { lit } else { dim })
+                v.col("dot", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: if current == i { lit } else { dim } }) { mut _v => }
             }
             v.on_click(.Turn { number: i })
             v.describe_click_label(dot_label(i + 1))
@@ -99,13 +115,11 @@ priv fn draw_grid(s: Launcher, mut v: ui.View<Action>, g: DesktopLayout) {
     }
 }
 
-pub fn round_tool(mut v: ui.View<Action>, id: str, glyph: str, name: str, action: Action) {
+pub fn round_tool(s: Launcher, mut v: ui.View<Action>, id: str, index: u64, name: str, action: Action) {
     let bg = v.style(ui.Style { radius: 17.0, bg: .Some(ui.Color.srgb(255, 255, 255, 0.09)),
         hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.20)) })
-    let ink = v.style(ui.Style { font: ui.Font { size_pt: 20.0, align: .Center },
-        color: .Some(ui.Color.srgb(246, 248, 255, 0.92)) })
     v.col(id, ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), align: .Center, justify: .Center, style: bg }) { mut v =>
-        v.text("glyph", glyph, ink)
+        symbol(s, mut v, index, if index == 3 { 16.0 } else { 22.0 })
     }
     v.on_click(action.clone())
     v.describe_click_label(name)
@@ -121,15 +135,18 @@ pub fn desktop(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId) {
     v.row("header", ui.Box { h: .Fixed(g.band), align: .Center }) { mut v =>
         v.text_box("balance", "", .Fixed(g.wing), .Fixed(1.0), hint)
         v.row("search", ui.Box { w: .Fixed(g.search), h: .Fixed(42.0), align: .Center, style: glass }) { mut v =>
-            v.text_box("lens", "🔍︎", .Fixed(40.0), .Fixed(22.0), hint)
+            v.col("lens", ui.Box { w: .Fixed(40.0), h: .Fixed(22.0), align: .Center, justify: .Center }) { mut v =>
+                symbol(s, mut v, 0, 20.0)
+            }
             v.field("query", "Apps suchen", s.query, ui.FieldSpec {
                 w: .Fixed(g.search - 54.0), h: .Fixed(g.field_height), font: .Some(ui.Font { size_pt: 16.0 }), style: field
             }) { move value => .Query { value: move value } }
         }
         v.on_click(desktop_click(true))
+        v.describe_click_label("Apps suchen")
         v.row("tools", ui.Box { w: .Fixed(g.wing), align: .Center, justify: .End, gap: 8.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
-            if s.refresh_button { round_tool(mut v, "reload", "↻", "Apps neu einlesen", .Refresh) }
-            round_tool(mut v, "settings", "⚙", "Einstellungen", .Settings)
+            if s.refresh_button { round_tool(s, mut v, "reload", 1, "Apps neu einlesen", .Refresh) }
+            round_tool(s, mut v, "settings", 2, "Einstellungen", .Settings)
         }
     }
     draw_grid(s, mut v, g)

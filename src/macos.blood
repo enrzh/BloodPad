@@ -17,6 +17,7 @@ pub extern service MacApps {
     fn begin(root: [u8]) -> Option<std.ffi.Ptr<()>> = "bp_begin"
     fn ready(task: std.ffi.Ptr<()>) -> i32 = "bp_ready"
     fn result(task: std.ffi.Ptr<()>) -> Option<std.ffi.Ptr<()>> = "bp_result"
+    fn symbol(index: u32, mut out: [u8]) -> i32 = "bp_symbol"
     fn pixels(path: [u8], mut out: [u8]) -> i32 = "bp_pixels"
     fn launch(path: [u8]) -> i32 = "bp_launch"
     fn detach() = "bp_detach"

@@ -73,8 +73,30 @@ static void completed(void *context, int32_t success, const char *error) {
     *state = success ? 1 : -1;
 }
 
+static void checkSymbols(void) {
+    uint8_t pixels[64*64*4];
+    CHECK(!bp_symbol(0, pixels, sizeof pixels - 1));
+    CHECK(!bp_symbol(UINT32_MAX, pixels, sizeof pixels));
+    for (unsigned i = 0; i < 10; ++i) {
+        memset(pixels, 0, sizeof pixels);
+        CHECK(bp_symbol(i, pixels, sizeof pixels));
+        int left = 64, right = -1, top = 64, bottom = -1, solid = 0;
+        for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) {
+            uint8_t *p = pixels + 4*(64*y+x);
+            if (p[3] < 32) continue;
+            CHECK(p[0] == 255 && p[1] == 255 && p[2] == 255);
+            left = MIN(left,x); right = MAX(right,x);
+            top = MIN(top,y); bottom = MAX(bottom,y);
+            solid += p[3] > 200;
+        }
+        CHECK(solid > 150 && left >= 1 && top >= 1 && right < 63 && bottom < 63);
+        CHECK(abs(left+right-63) <= 2 && abs(top+bottom-63) <= 2);
+    }
+}
+
 int main(void) {
     @autoreleasepool {
+        checkSymbols();
         NSFileManager *fm = NSFileManager.defaultManager;
         NSString *root = [[fm.currentDirectoryPath stringByAppendingPathComponent:@".blood/build"] stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         CHECK([fm createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:NULL]);
