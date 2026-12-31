@@ -575,7 +575,11 @@ int BPPanelKey(BOOL shown, BOOL active, BOOL own, NSUInteger code, NSUInteger fl
     [self.queue addObject:@1];
 }
 - (void)resigned:(NSNotification *)note {
-    if (!self.shown) return;
+    if (!self.shown) {
+        // A reopen can still be waiting for the next Blood poll.
+        if (self.queue.lastObject.intValue == 1) [self.queue addObject:@2];
+        return;
+    }
     self.shown = NO;
     [self.queue addObject:@2];
     [self.panel orderOut:nil];
@@ -584,7 +588,8 @@ int BPPanelKey(BOOL shown, BOOL active, BOOL own, NSUInteger code, NSUInteger fl
     NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
     if (!app || app.processIdentifier == NSProcessInfo.processInfo.processIdentifier) return;
     self.previous = app.processIdentifier;
-    if (app.active && !NSApp.active) [self resigned:note];
+    // Workspace can report the same switch after the next reopen was queued.
+    if (self.shown && app.active && !NSApp.active) [self resigned:note];
 }
 @end
 

@@ -31,7 +31,7 @@ test "reopen from settings mounts the search field and excludes hidden hits" {
     let s = launcher()
     s.apps.push(app("a", "/One.app", "One"))
     s.hidden.push(app("a", "/One.app", "One"))
-    for page in [1u32, 2u32, 3u32, 4u32] {
+    for page in [1u32, 2u32, 3u32, 4u32, 5u32] {
         s.page = page
         refilter(mut s)
         prepare_reopen(mut s, true, 1440.0, 900.0)
@@ -156,4 +156,24 @@ test "late launch completion cannot dismiss a hotkey reopen" {
     s.pending = true
     prepare_reopen(mut s, true, 960.0, 680.0)
     assert !s.pending && !completed_launch(mut s, 1)
+}
+
+test "focus loss supersedes pending reopens without replaying a show or returning focus" {
+    let batch = std.Vec.new<ui.engine.HostEvent>()
+    append_panel_event(mut batch, 2)
+    append_panel_event(mut batch, 1)
+    append_panel_event(mut batch, 2)
+    assert batch.len() == 1
+    assert batch[0].kind == ui.EV_HIDDEN && batch[0].a == -1
+    append_panel_event(mut batch, 1)
+    assert batch.len() == 2 && batch[1].kind == ui.EV_REOPEN
+    let s = launcher()
+    switch_page(mut s, 5)
+    assert s.page == 5 && !reopen_visible(true, batch[1].kind)
+    dismissed(mut s)
+    assert reopen_visible(false, batch[1].kind)
+    prepare_reopen(mut s, false, 960.0, 680.0)
+    assert s.page == 0 && !s.closing
+    append_panel_event(mut batch, 1)
+    assert batch.len() == 3 && !reopen_visible(true, batch[2].kind)
 }

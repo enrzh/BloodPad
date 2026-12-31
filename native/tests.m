@@ -104,9 +104,18 @@ extern int BPPanelKey(BOOL, BOOL, BOOL, NSUInteger, NSUInteger);
 
 @interface BPTestPanel : NSObject
 @property(nonatomic, strong) BPTestInput *firstResponder;
+@property(nonatomic) NSUInteger hides;
 @end
 @implementation BPTestPanel
-- (BOOL)isVisible { return YES; }
+- (BOOL)isVisible { return self.hides == 0; }
+- (void)orderOut:(id)sender { self.hides++; }
+@end
+
+@interface BPTestApp : NSObject
+@end
+@implementation BPTestApp
+- (pid_t)processIdentifier { return 1234567; }
+- (BOOL)isActive { return YES; }
 @end
 
 @interface BPPanelEvents : NSObject
@@ -116,6 +125,7 @@ extern int BPPanelKey(BOOL, BOOL, BOOL, NSUInteger, NSUInteger);
 @property(nonatomic) BOOL shown;
 - (void)reopen:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply;
 - (void)resigned:(NSNotification *)note;
+- (void)activated:(NSNotification *)note;
 @end
 
 static void checkCompositionEscape(void) {
@@ -133,14 +143,49 @@ static void checkCompositionEscape(void) {
     CHECK([events filterKey:escape active:YES keyWindow:(id)panel] == escape);
     CHECK(events.queue.count == 0);
     panel.firstResponder.hasMarkedText = NO;
+    BPTestPanel *other = [BPTestPanel new];
+    CHECK([events filterKey:escape active:YES keyWindow:(id)other] == escape);
+    CHECK([events filterKey:escape active:NO keyWindow:(id)panel] == escape);
     CHECK([events filterKey:escape active:YES keyWindow:(id)panel] == nil);
     CHECK([events.queue isEqual:@[@3]]);
+}
+
+static void checkReopenAcrossFocusLoss(void) {
+    BPPanelEvents *events = [BPPanelEvents new];
+    events.queue = [NSMutableArray array];
+    BPTestPanel *panel = [BPTestPanel new];
+    events.panel = (id)panel;
+    events.shown = YES;
+    [events resigned:nil];
+    CHECK(!events.shown && !panel.isVisible && panel.hides == 1);
+    [events resigned:nil];
+    [events reopen:nil reply:nil];
+    CHECK(([events.queue isEqual:@[@2, @1]]));
+    // A delayed workspace notification for the original switch is not a new resign.
+    NSNotification *activation = [NSNotification notificationWithName:NSWorkspaceDidActivateApplicationNotification
+        object:nil userInfo:@{NSWorkspaceApplicationKey: [BPTestApp new]}];
+    [events activated:activation];
+    CHECK(([events.queue isEqual:@[@2, @1]]));
+    // Another app takes focus before Blood has shown the queued reopen.
+    [events resigned:nil];
+    [events resigned:nil];
+    CHECK(([events.queue isEqual:@[@2, @1, @2]]));
+    CHECK(panel.hides == 1);
+    [events reopen:nil reply:nil];
+    CHECK(([events.queue isEqual:@[@2, @1, @2, @1]]));
+
+    [events.queue removeAllObjects];
+    events.shown = YES;
+    panel.hides = 0;
+    [events activated:activation];
+    CHECK(!events.shown && panel.hides == 1 && [events.queue isEqual:@[@2]]);
 }
 
 int main(void) {
     @autoreleasepool {
         checkSymbols();
         checkCompositionEscape();
+        checkReopenAcrossFocusLoss();
         NSFileManager *fm = NSFileManager.defaultManager;
         NSString *root = [[fm.currentDirectoryPath stringByAppendingPathComponent:@".blood/build"] stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         CHECK([fm createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:NULL]);

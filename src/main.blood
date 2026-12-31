@@ -162,6 +162,18 @@ pub fn grid_scroll(mut s: Launcher, ev: ui.engine.HostEvent) {
     }
 }
 
+pub fn append_panel_event(mut batch: std.Vec<ui.engine.HostEvent>, signal: i32) {
+    let empty = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
+    if signal == 1 { batch.push(ui.engine.HostEvent { kind: ui.EV_REOPEN, ..empty }) }
+    else if signal == 2 {
+        // Never replay an earlier show or focus handoff after deactivation.
+        batch.clear()
+        batch.push(ui.engine.HostEvent { kind: ui.EV_HIDDEN, a: -1, ..empty })
+    }
+    else if signal == 3 { batch.push(ui.engine.HostEvent { kind: ui.engine.EV_KEY, a: 27, ..empty }) }
+    else { batch.push(ui.engine.HostEvent { kind: ui.engine.EV_KEY, a: 44, mods: 1, ..empty }) }
+}
+
 priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     let sh = ui.Window.open(960.0, 680.0, "BloodPad", .Dark, .FloatingPanel { start_hidden: true, focus: .Activating })
     defer sh.close()
@@ -281,10 +293,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
         let batch = std.Vec.new<ui.engine.HostEvent>()
         let signal = MacApps.panel_event()
         while signal != 0 {
-            if signal == 1 { batch.push(ui.engine.HostEvent { kind: ui.EV_REOPEN, ..empty }) }
-            else if signal == 2 { batch.push(ui.engine.HostEvent { kind: ui.EV_HIDDEN, a: -1, ..empty }) }
-            else if signal == 3 { batch.push(ui.engine.HostEvent { kind: ui.engine.EV_KEY, a: 27, ..empty }) }
-            else { batch.push(ui.engine.HostEvent { kind: ui.engine.EV_KEY, a: 44, mods: 1, ..empty }) }
+            append_panel_event(mut batch, signal)
             signal = MacApps.panel_event()
         }
         for i in 0..count { batch.push(events[i]) }
