@@ -179,6 +179,24 @@ static void checkReopenAcrossFocusLoss(void) {
     panel.hides = 0;
     [events activated:activation];
     CHECK(!events.shown && panel.hides == 1 && [events.queue isEqual:@[@2]]);
+
+    // Poll after opening, then drain the loss either before or with the next reopen.
+    for (NSNumber *split in @[@NO, @YES]) {
+        [events.queue removeAllObjects];
+        [events reopen:nil reply:nil];
+        CHECK([events.queue isEqual:@[@1]]);
+        [events.queue removeAllObjects];
+        events.shown = YES;
+        panel.hides = 0;
+        [events resigned:nil];
+        CHECK(!events.shown && !panel.isVisible && panel.hides == 1);
+        CHECK([events.queue isEqual:@[@2]]);
+        if (split.boolValue) [events.queue removeAllObjects];
+        [events reopen:nil reply:nil];
+        [events activated:activation];
+        NSArray *expected = split.boolValue ? @[@1] : @[@2, @1];
+        CHECK([events.queue isEqual:expected] && !events.shown && panel.hides == 1);
+    }
 }
 
 int main(void) {
@@ -322,13 +340,16 @@ int main(void) {
         CHECK(!BPPanelKey(YES, YES, YES, 43, NSEventModifierFlagCommand | NSEventModifierFlagShift));
         BPPanelEvents *panel = [BPPanelEvents new];
         panel.queue = [NSMutableArray array];
+        BPTestPanel *window = [BPTestPanel new];
+        panel.panel = (id)window;
         panel.shown = YES;
         [panel reopen:nil reply:nil];
         [panel resigned:nil];
+        CHECK(!panel.shown && !window.isVisible && window.hides == 1);
         [panel resigned:nil];
         [panel reopen:nil reply:nil];
         [panel reopen:nil reply:nil];
-        CHECK(!panel.shown);
+        CHECK(!panel.shown && window.hides == 1);
         CHECK(([panel.queue isEqual:@[@1, @2, @1, @1]]));
         puts("BloodPad native tests passed");
     }

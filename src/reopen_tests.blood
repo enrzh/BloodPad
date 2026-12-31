@@ -177,3 +177,26 @@ test "focus loss supersedes pending reopens without replaying a show or returnin
     append_panel_event(mut batch, 1)
     assert batch.len() == 3 && !reopen_visible(true, batch[2].kind)
 }
+
+test "open, focus loss and open retain the last Dock request across poll boundaries" {
+    for poll_after_open in [false, true] {
+        for poll_after_loss in [false, true] {
+            let batch = std.Vec.new<ui.engine.HostEvent>()
+            append_panel_event(mut batch, 1)
+            if poll_after_open {
+                assert batch.len() == 1 && batch[0].kind == ui.EV_REOPEN
+                batch.clear()
+            }
+            append_panel_event(mut batch, 2)
+            assert batch.len() == 1 && batch[0].kind == ui.EV_HIDDEN && batch[0].a == -1
+            if poll_after_loss { batch.clear() }
+            append_panel_event(mut batch, 1)
+            if poll_after_loss {
+                assert batch.len() == 1 && batch[0].kind == ui.EV_REOPEN
+            } else {
+                assert batch.len() == 2 && batch[1].kind == ui.EV_REOPEN
+                assert batch[0].kind == ui.EV_HIDDEN && batch[0].a == -1
+            }
+        }
+    }
+}
