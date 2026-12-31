@@ -53,23 +53,25 @@ priv fn position(mut sh: ui.Window, fallback_w: f32, fallback_h: f32) -> (f32, f
 }
 
 pub fn fit_grid(mut s: Launcher, width: f32, height: f32) {
-    s.columns = std.num.max(1u64, std.num.min(10u64, width.to_u64() / 154))
-    s.lines = std.num.max(1u64, std.num.min(7u64, (std.num.max(300u64, height.to_u64()) - 162) / 132))
+    let columns = std.num.max(1u64, std.num.min(10u64, width.to_u64() / 154))
+    let lines = std.num.max(1u64, std.num.min(7u64, (std.num.max(300u64, height.to_u64()) - 162) / 132))
+    if columns == s.columns && lines == s.lines { return }
+    s.columns = columns
+    s.lines = lines
+    reset_motion(mut s)
+    if s.page != 2 { s.first = page_row(s) }
+    s.dirty = true
 }
 
 pub fn prepare_reopen(mut s: Launcher, visible: bool, width: f32, height: f32) {
-    let old_columns = s.columns
-    let old_lines = s.lines
     fit_grid(mut s, width, height)
-    reset_motion(mut s)
     let showing_hidden = s.page == 2
     s.page = 0
     if !visible { s.query = "" }
     if !visible || showing_hidden {
         refilter(mut s)
-    } else if old_columns != s.columns || old_lines != s.lines {
-        s.first = page_row(s)
-        s.dirty = true
+    } else {
+        reset_motion(mut s)
     }
 }
 

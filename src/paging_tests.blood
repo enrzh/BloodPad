@@ -194,3 +194,63 @@ test "host arrow keys cross page boundaries and reverse during the slide" {
     step_slide(mut s, 2, false)
     assert s.selected == 5 && s.first == 0 && s.shift < 0.0 && !s.request
 }
+
+test "grid resize during slide realigns the icon range before the next arrow" {
+    let s = grid_fixture(21)
+    turn(mut s, 2)
+    s.dirty = false
+    step_slide(mut s, 1000000000, false)
+    assert s.shift > 0.0 && s.selected == 12
+    fit_grid(mut s, 640.0, 480.0)
+    assert s.columns == 4 && s.lines == 2
+    assert s.first == 2 && s.selected == 12 && s.dirty
+    assert s.hits[s.first * s.columns].path == "/Tool I"
+    assert s.slide == 0 && s.slide_start == 0 && s.shift == 0.0
+    s.dirty = false
+    navigate(mut s, 0xf700)
+    assert s.selected == 8 && s.first == 2 && !s.dirty
+    navigate(mut s, 0xf702)
+    assert s.selected == 7 && s.first == 0 && s.dirty && s.slide < 0
+}
+
+test "partial precise scroll cannot carry across a change in row count" {
+    let s = grid_fixture(19)
+    trackpad(mut s, 0, -320, 0, 1000000000)
+    fit_grid(mut s, 500.0, 600.0)
+    assert s.columns == 3 && s.lines == 3
+    trackpad(mut s, 0, -240, 0, 1040000000)
+    assert s.first == 0 && s.selected == 0
+    trackpad(mut s, 0, -240, 0, 1050000000)
+    assert s.first == 3 && s.selected == 9
+}
+
+test "reopen discards the rest of a partial swipe until a new contact" {
+    let s = grid_fixture(21)
+    turn(mut s, 1)
+    trackpad(mut s, 0x20000u32, -240, 0, 1000000000)
+    prepare_reopen(mut s, true, 640.0, 480.0)
+    assert s.selected == 6 && s.first == 0 && s.dirty
+    s.dirty = false
+    trackpad(mut s, 0x30000u32, -560, 0, 1020000000)
+    trackpad(mut s, 0x50000u32, 0, 0, 1030000000)
+    trackpad(mut s, 0x100000u32, -640, 0, 1040000000)
+    assert s.selected == 6 && s.first == 0 && !s.dirty && s.slide == 0
+    trackpad(mut s, 0x2a0000u32, 0, 0, 1080000000)
+    trackpad(mut s, 0x30000u32, -480, 0, 1090000000)
+    assert s.selected == 8 && s.first == 2 && s.dirty
+}
+
+test "same grid reopen stops the slide without reloading icons or replaying the swipe" {
+    let s = grid_fixture(19)
+    trackpad(mut s, 0x20000u32, -480, 0, 1000000000)
+    s.dirty = false
+    step_slide(mut s, 1010000000, false)
+    assert s.shift > 0.0
+    prepare_reopen(mut s, true, 500.0, 480.0)
+    trackpad(mut s, 0x30000u32, -640, 0, 1030000000)
+    assert s.first == 2 && s.selected == 6 && !s.dirty
+    assert s.shift == 0.0 && s.slide == 0 && s.slide_start == 0
+    trackpad(mut s, 0x50000u32, 0, 0, 1040000000)
+    trackpad(mut s, 0x20000u32, 480, 0, 1100000000)
+    assert s.first == 0 && s.selected == 0 && s.dirty && s.slide < 0
+}

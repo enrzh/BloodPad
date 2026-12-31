@@ -89,3 +89,25 @@ test "empty results stay empty on display change and Escape closes search" {
     navigate(mut s, 27)
     assert s.closing && !s.request
 }
+
+test "hidden reopen during a slide accepts the first wheel tick and locks the new burst" {
+    let s = launcher()
+    fit_grid(mut s, 960.0, 680.0)
+    for _i in 0..40u64 { s.apps.push(app("test", "/Test.app", "Test")) }
+    s.query = "tes"
+    refilter(mut s)
+    page_gesture(mut s, 0, -32, 1000000000, false, false, false, false)
+    s.dirty = false
+    step_slide(mut s, 1010000000, false)
+    assert s.selected == 18 && s.shift > 0.0
+    navigate(mut s, 27)
+    dismissed(mut s)
+    prepare_reopen(mut s, false, 960.0, 680.0)
+    assert s.query == "" && s.first == 0 && s.selected == 0 && s.dirty
+    assert s.slide == 0 && s.slide_start == 0 && s.shift == 0.0
+    s.dirty = false
+    page_gesture(mut s, 0, -32, 1120000000, false, false, false, false)
+    assert s.first == 3 && s.selected == 18 && s.dirty
+    page_gesture(mut s, 0, -32, 1140000000, false, false, false, false)
+    assert s.first == 3 && s.selected == 18
+}

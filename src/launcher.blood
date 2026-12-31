@@ -69,6 +69,7 @@ pub struct Launcher {
     wheel: i32 = 0
     wheel_time: u64 = 0
     wheel_locked: bool = false
+    swipe_started: bool = false
     slide: i32 = 0
     slide_start: u64 = 0
     shift: f32 = 0.0
@@ -131,6 +132,9 @@ pub fn page_row(s: Launcher) -> u64 {
 
 pub fn reset_motion(mut s: Launcher) {
     s.wheel = 0
+    s.wheel_time = 0
+    s.wheel_locked = false
+    s.swipe_started = false
     s.slide = 0
     s.slide_start = 0
     s.shift = 0.0
@@ -173,6 +177,9 @@ pub fn step_slide(mut s: Launcher, now: u64, reduced: bool) {
 // A phased gesture gets one turn. Unphased wheel bursts rearm after quiet.
 pub fn page_gesture(mut s: Launcher, x: i32, y: i32, now: u64, began: bool,
                     phased: bool, momentum: bool, precise: bool) {
+    // After a reset, ignore continuations from the previous contact.
+    if began { s.swipe_started = true }
+    if phased && !s.swipe_started { return }
     if began || (!momentum && !phased && now >= s.wheel_time && now - s.wheel_time >= 180000000) {
         s.wheel_locked = false
         s.wheel = 0
