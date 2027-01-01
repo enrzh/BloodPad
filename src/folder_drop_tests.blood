@@ -375,3 +375,47 @@ test "a damaged file is never touched by the menu" {
     context_result(mut s, MENU_MOVE, moves)
     assert s.page == 0 && !s.save && !s.editing_order && s.groups[0].members.len() == 2
 }
+
+test "a folder still gliding in does not take an app let go over the tile before it" {
+    // A, B, folder: making room moves the folder from the third cell into B's.
+    for frames in 0..3u64 {
+        let s = drop_fixture(2)
+        at(mut s, ui.engine.EV_DOWN, 0, 0.0, 1)
+        at(mut s, ui.engine.EV_MOVE, 2, 100.0, 1000)
+        edge_tick(mut s, 310000000)
+        assert s.drag.gap == 2 && s.hits[slot_item(s, 1)].key == "folder:x"
+        let now: u64 = 310000000
+        for _ in 0..frames { now += 16000000; step_flow(mut s, now, false) }
+        // B is still seen here.
+        at(mut s, ui.engine.EV_MOVE, 1, 0.0, now + 1000)
+        edge_tick(mut s, now + 2000)
+        assert !s.drag.armed
+        let late = s.clone()
+        at(mut s, ui.engine.EV_UP, 1, 0.0, now + 3000)
+        assert s.groups[0].members.len() == 2 && s.hits.len() == 9 && s.save && s.hits[1].key == "id:a"
+        // Once it has arrived, the resting pointer gets the folder and its full light.
+        for _ in 0..40u64 { now += 16000000; edge_tick(mut late, now); step_flow(mut late, now, false) }
+        assert late.drag.armed && late.flow.spots[1].glow == 1.0
+        at(mut late, ui.engine.EV_UP, 1, 0.0, now + 1000)
+        assert late.groups[0].members.len() == 3
+    }
+}
+
+test "a folder that just grows in from another page waits as well" {
+    let s = drop_fixture(5)
+    turn(mut s, 1)
+    settle(mut s)
+    s.slide = 0
+    at(mut s, ui.engine.EV_DOWN, 2, 0.0, 1)
+    at(mut s, ui.engine.EV_MOVE, 0, -100.0, 1000)
+    // Back on the first page the last cell gets its neighbour from the left.
+    s.drag.gap = 5
+    assert s.hits[slot_item(s, 6)].key == "folder:x"
+    at(mut s, ui.engine.EV_MOVE, 0, 0.0, 2000)
+    assert s.drag.center && !s.drag.armed
+    step_flow(mut s, 16000000, false)
+    edge_tick(mut s, 17000000)
+    assert !s.drag.armed
+    for n in 2..40u64 { step_flow(mut s, n * 16000000, false); edge_tick(mut s, n * 16000000) }
+    assert s.drag.armed
+}

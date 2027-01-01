@@ -43,10 +43,27 @@ pub fn in_drop_zone(g: DesktopLayout, folder: bool, held: bool, dx: f32, dy: f32
     dx >= -wide && dx <= wide && dy >= -high && dy <= high
 }
 
+// Whether a tile is seen in its cell. While neighbours make room, another one can still
+// be in its place, also before the next frame starts the move. Pairs of apps don't need
+// this, their rest is longer than the move.
+priv fn arrived(s: Launcher, slot: u64, key: str) -> bool {
+    // A new page shows its tiles in place.
+    if s.flow.spots.is_empty() || s.flow.mark_first != s.first || s.flow.mark_columns != s.columns { return true }
+    for spot in s.flow.spots {
+        if spot.key != key { continue }
+        let dx = spot.x + spot.dx - (slot % s.columns).to_f32()
+        let dy = spot.y + spot.dy - (slot / s.columns).to_f32() + s.first.to_f32()
+        return dx > -0.1 && dx < 0.1 && dy > -0.1 && dy < 0.1 && spot.grow >= 1.0
+    }
+    false
+}
+
 // Armed means: letting go now puts the app into the folder. The highlight shows the same.
 priv fn arm_drop(mut s: Launcher, now: u64) {
     if !s.drag.active || !s.drag.center { return }
-    if s.hits[s.drag.mate].key.starts_with("folder:") || (now >= s.drag.entered && now - s.drag.entered >= STACK_NS) {
+    if s.hits[s.drag.mate].key.starts_with("folder:") {
+        if arrived(s, s.drag.target, s.hits[s.drag.mate].key) { s.drag.armed = true }
+    } else if now >= s.drag.entered && now - s.drag.entered >= STACK_NS {
         s.drag.armed = true
     }
 }
