@@ -5,7 +5,7 @@ namespace bloodpad
 // change of the system language never leaves the two languages mixed.
 
 /// A text that ends with a space stands in front of a name, number or date.
-pub const PHRASES: [(str, str); 62] = [
+pub const PHRASES: [(str, str); 64] = [
     // Status
     ("Einstellungen beschädigt oder unlesbar. Datei bleibt unverändert.", "Settings are damaged or unreadable. The file was left unchanged."),
     ("Einstellungen konnten nicht gespeichert werden.", "Settings could not be saved."),
@@ -52,6 +52,8 @@ pub const PHRASES: [(str, str); 62] = [
     ("Solid Rot", "Solid Red"),
     ("Solid Bunt", "Solid Colorful"),
     ("Aktualisieren-Taste anzeigen", "Show rescan button"),
+    ("Einstellungen-Taste ausblenden", "Hide Settings button"),
+    ("Weiter erreichbar mit ⌘, oder im Menü BloodPad.", "Still available with ⌘, or in the BloodPad menu."),
     ("Einblenden", "Show"),
     ("Einblenden · ", "Show · "),
     ("Keine ausgeblendeten Apps. Rechtsklick auf eine App im Raster blendet sie aus.", "No hidden apps. Right-click an app in the grid to hide it."),

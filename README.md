@@ -68,7 +68,8 @@ open .blood/build/BloodPad.app
 | Take an app out of a folder | Drag it past the folder to the window edge and release it inside the window |
 | Move an app to another page | Drag it to the left or right edge and pause there |
 | Hide an app | Right-click it and choose **Hide from BloodPad** |
-| Open settings | Press ⌘, or click the gear |
+| Open settings | Press ⌘, or click the gear, or choose **BloodPad → Settings…** in the menu bar |
+| Hide the gear | Settings → Appearance → Hide Settings button |
 | Go back one step | Press Escape |
 | Quit | Settings → General → Quit |
 
@@ -130,6 +131,7 @@ Project rules are in [LEITPLANKEN.md](LEITPLANKEN.md) and the original brief is 
 Settings are written atomically to `~/Library/Application Support/BloodPad/settings.plist`.
 
 - `BloodPad1` is the basic format, `BloodPad2` adds the app order and `BloodPad3` adds folders. All three remain readable, but older versions of BloodPad may not read newer formats.
+- A hidden settings button is stored as the extension record `settings-button`, `v1`, `hidden`. Without it the button is shown.
 - Missing apps and unknown extension records are preserved.
 - If the file is damaged or has an unknown version, BloodPad shows a warning and does not overwrite it. Back it up before repairing it by hand.
 
@@ -154,7 +156,7 @@ Declared in [`native/BloodPad.h`](native/BloodPad.h). Input paths are absolute U
 | `bp_symbol` | Main thread. System symbol as 64 × 64 RGBA8. |
 | `bp_open` | Main thread. 0 rejects without a callback. 1 promises exactly one callback on the main queue; keep the context valid until then. Error text is valid only during the callback. Success does not confirm that the app took focus. |
 | `bp_launch`, `bp_launch_state`, `bp_detach` | One launch at a time through `bp_open`. State 0 pending, 1 success, −1 failure. `bp_detach` forgets the pending result without cancelling the launch. |
-| `bp_panel`, `bp_event`, `bp_previous`, `bp_active`, `bp_front` | Panel events in order, whether BloodPad is active, and the process IDs used to hand focus back. No global key monitors. |
+| `bp_panel`, `bp_event`, `bp_previous`, `bp_active`, `bp_front` | Panel events in order, whether BloodPad is active, and the process IDs used to hand focus back. `bp_panel` also adds **Settings…** (⌘,) to the app menu. No global key monitors. |
 | `bp_fade` | Main thread. Panel opacity from 0 to 1. Below 0.05, clicks pass through. |
 | `bp_surfaces` | Main thread. 0 releases the drawing surfaces of the hidden panel, 1 restores them before the next frame. |
 | `bp_menu` | Main thread. Shows the context menu at the pointer: 0 dismissed, 1 open, 2 hide. |

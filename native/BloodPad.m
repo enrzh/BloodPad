@@ -709,17 +709,21 @@ int BPPanelKey(BOOL shown, BOOL active, BOOL own, NSUInteger code, NSUInteger fl
     if (!event.isARepeat) [self.queue addObject:@(key)];
     return nil;
 }
-- (void)reopen:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
-    [self.queue addObject:@1];
+- (void)request:(int)signal {
+    [self.queue addObject:@(signal)];
     // The event loop may be in the middle of a long idle wait. End it now.
     NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
         modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
     if (wake) [NSApp postEvent:wake atStart:NO];
 }
+- (void)reopen:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply { [self request:1]; }
+// Settings… in the app menu. Also works while BloodPad is active without its panel.
+- (void)showSettings:(id)sender { [self request:5]; }
 - (void)resigned:(NSNotification *)note {
     if (!self.shown) {
         // A reopen can still be waiting for the next Blood poll.
-        if (self.queue.lastObject.intValue == 1) [self.queue addObject:@2];
+        int last = self.queue.lastObject.intValue;
+        if (last == 1 || last == 5) [self.queue addObject:@2];
         return;
     }
     self.shown = NO;
@@ -823,6 +827,19 @@ int32_t bp_menu(int32_t canHide) {
     }
 }
 
+// The host builds the app menu without settings. Put them first, once, in the current language.
+void BPSettingsItem(NSMenu *bar, id target) {
+    NSMenu *menu = bar.numberOfItems ? bar.itemArray[0].submenu : nil;
+    if (!menu) return;
+    NSInteger index = [menu indexOfItemWithTarget:target andAction:@selector(showSettings:)];
+    if (index < 0) {
+        index = 0;
+        [menu insertItemWithTitle:@"" action:@selector(showSettings:) keyEquivalent:@"," atIndex:0].target = target;
+        [menu insertItem:NSMenuItem.separatorItem atIndex:1];
+    }
+    menu.itemArray[index].title = say(@"Settings…", @"Einstellungen…");
+}
+
 // Layers join the layer tree only with the first display, views are there at once.
 static void metalLayers(NSView *view, void (^use)(CAMetalLayer *)) {
     if ([view.layer isKindOfClass:CAMetalLayer.class]) use((CAMetalLayer *)view.layer);
@@ -865,6 +882,7 @@ void bp_panel(int32_t state) {
             }];
     }
     events.shown = state != 0;
+    if (state) BPSettingsItem(NSApp.mainMenu, events);
     if (state) {
         events.panel = BPPanelWindow(NSApp.windows) ?: NSApp.keyWindow ?: NSApp.orderedWindows.firstObject ?: events.panel;
         if (events.panel && !events.panel.isKeyWindow) [events.panel makeKeyAndOrderFront:nil];

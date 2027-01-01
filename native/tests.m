@@ -452,6 +452,50 @@ static void checkReopenWakes(void) {
     CHECK([NSApp nextEventMatchingMask:NSEventMaskApplicationDefined untilDate:nil inMode:NSDefaultRunLoopMode dequeue:YES]);
 }
 
+extern void BPSettingsItem(NSMenu *, id);
+// The app menu as the host builds it, without touching the real menu bar.
+static void checkSettingsItem(void) {
+    BPPanelEvents *events = [BPPanelEvents new];
+    events.queue = [NSMutableArray array];
+    BPSettingsItem(nil, events);
+    NSMenu *bar = [NSMenu new];
+    BPSettingsItem(bar, events);
+    CHECK(bar.numberOfItems == 0);
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"BloodPad"];
+    [menu addItemWithTitle:@"Quit BloodPad" action:@selector(terminate:) keyEquivalent:@"q"];
+    [bar addItem:[NSMenuItem new]];
+    bar.itemArray[0].submenu = menu;
+    BPLanguages = @[@"en-US"];
+    BPSettingsItem(bar, events);
+    NSMenuItem *item = menu.itemArray[0];
+    CHECK([item.title isEqual:@"Settings…"] && [item.keyEquivalent isEqual:@","]);
+    CHECK(item.keyEquivalentModifierMask == NSEventModifierFlagCommand && item.target == events);
+    // Opening again only follows the language.
+    BPLanguages = @[@"de-DE"];
+    BPSettingsItem(bar, events);
+    CHECK(menu.numberOfItems == 3 && menu.itemArray[0] == item && menu.itemArray[1].isSeparatorItem);
+    CHECK([item.title isEqual:@"Einstellungen…"]);
+    BPLanguages = nil;
+    [menu update];
+    CHECK(item.enabled);
+    [menu performActionForItemAtIndex:0];
+    CHECK([events.queue isEqual:@[@5]]);
+    NSEvent *comma = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:0 context:nil characters:@","
+        charactersIgnoringModifiers:@"," isARepeat:NO keyCode:43];
+    CHECK([menu performKeyEquivalent:comma]);
+    CHECK(([events.queue isEqual:@[@5, @5]]));
+    // Losing focus before the next poll cancels the request.
+    [events resigned:nil];
+    CHECK(([events.queue isEqual:@[@5, @5, @2]]));
+    // With the panel in front ⌘, is taken before the menu, so it counts once.
+    [events.queue removeAllObjects];
+    events.shown = YES;
+    BPTestPanel *panel = [BPTestPanel new];
+    events.panel = (id)panel;
+    CHECK([events filterKey:comma active:YES keyWindow:(id)panel] == nil && [events.queue isEqual:@[@4]]);
+}
+
 int main(void) {
     @autoreleasepool {
         checkSymbols();
@@ -465,6 +509,7 @@ int main(void) {
         checkDockIcon();
         checkHiddenPanel();
         checkReopenWakes();
+        checkSettingsItem();
         NSFileManager *fm = NSFileManager.defaultManager;
         NSString *root = [[fm.currentDirectoryPath stringByAppendingPathComponent:@".blood/build"] stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         CHECK([fm createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:NULL]);

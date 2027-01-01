@@ -272,7 +272,7 @@ pub fn desktop(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId) {
         v.row("tools", ui.Box { w: .Fixed(g.wing), align: .Center, justify: .End, gap: 8.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
             if !inside {
                 if s.refresh_button { round_tool(s, mut v, "reload", 1, say(s, "Apps neu einlesen"), .Refresh) }
-                round_tool(s, mut v, "settings", 2, say(s, "Einstellungen"), .Settings)
+                if !s.hide_settings_button { round_tool(s, mut v, "settings", 2, say(s, "Einstellungen"), .Settings) }
             }
         }
     }

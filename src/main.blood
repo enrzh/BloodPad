@@ -192,6 +192,11 @@ pub fn grid_scroll(mut s: Launcher, ev: ui.engine.HostEvent) {
     }
 }
 
+// Marks a reopen from the app menu. It shows a hidden panel but never closes a visible one.
+pub const SETTINGS_REQUEST: i32 = -5
+
+pub fn settings_request(ev: ui.engine.HostEvent) -> bool { ev.kind == ui.EV_REOPEN && ev.a == SETTINGS_REQUEST }
+
 pub fn append_panel_event(mut batch: std.Vec<ui.engine.HostEvent>, signal: i32) {
     let empty = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     if signal == 1 { batch.push(ui.engine.HostEvent { kind: ui.EV_REOPEN, ..empty }) }
@@ -201,6 +206,11 @@ pub fn append_panel_event(mut batch: std.Vec<ui.engine.HostEvent>, signal: i32) 
         batch.push(ui.engine.HostEvent { kind: ui.EV_HIDDEN, a: -1, ..empty })
     }
     else if signal == 3 { batch.push(ui.engine.HostEvent { kind: ui.engine.EV_KEY, a: 27, ..empty }) }
+    else if signal == 5 {
+        // The app menu: show the panel if needed, then the same key as ⌘, in the panel.
+        batch.push(ui.engine.HostEvent { kind: ui.EV_REOPEN, a: SETTINGS_REQUEST, ..empty })
+        batch.push(ui.engine.HostEvent { kind: ui.engine.EV_KEY, a: 44, mods: 1, ..empty })
+    }
     else { batch.push(ui.engine.HostEvent { kind: ui.engine.EV_KEY, a: 44, mods: 1, ..empty }) }
 }
 
@@ -413,6 +423,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             let lost = (ev.kind == ui.EV_HIDDEN && ev.a == -1) ||
                 ((ev.kind == ui.engine.EV_BLUR || ev.kind == ui.EV_HIDDEN) && MacApps.active() == 0)
             let up = visible && s.flow.shown
+            if up && settings_request(ev) { continue }
             if lost || (reopen && !reopen_visible(up, ev.kind)) {
                 if visible && !lost { s.closing = true; s.flow.shown = false }
                 else if visible {

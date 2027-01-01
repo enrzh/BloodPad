@@ -86,10 +86,27 @@ test "settings pages speak both languages without leftovers" {
                     assert text.contains(if en { "New version 2.0" } else { "Neue Version 2.0" })
                     assert text.contains(if en { "Last checked: 1/1/27" } else { "Letzte Prüfung: 1/1/27" })
                 }
+                if page == 5 { for de in ["Einstellungen-Taste ausblenden", "Weiter erreichbar mit ⌘, oder im Menü BloodPad."] { assert text.contains(say(s, de)) } }
                 if page == 5 { for i in 0..4u32 { assert text.contains(say(s, icon_label(i))) } }
             }
         }
     }
+}
+
+test "a hidden settings button leaves no target in the toolbar" {
+    for en in [true, false] {
+        let s = speaker(en)
+        let name = say(s, "Einstellungen")
+        assert drawn(s).contains(name)
+        s.hide_settings_button = true
+        let text = drawn(s)
+        assert !text.contains(name) && text.contains(say(s, "Apps neu einlesen"))
+        s.refresh_button = false
+        assert !drawn(s).contains(name)
+        s.hide_settings_button = false
+        assert drawn(s).contains(name)
+    }
+    assert english("Einstellungen-Taste ausblenden") == "Hide Settings button"
 }
 
 test "status and update results translate what is written and stored" {

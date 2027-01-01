@@ -200,3 +200,27 @@ test "open, focus loss and open retain the last Dock request across poll boundar
         }
     }
 }
+
+test "the app menu and its key open the settings with the button hidden" {
+    for signal in [4i32, 5] {
+        for start in [0u32, 2, 5] {
+            let s = launcher()
+            s.hide_settings_button = true
+            switch_page(mut s, start)
+            let batch = std.Vec.new<ui.engine.HostEvent>()
+            append_panel_event(mut batch, signal)
+            let key = batch[batch.len() - 1]
+            assert grid_key(s, key)
+            grid_navigate(mut s, key)
+            assert s.page == 1 && !s.closing
+        }
+    }
+    // From the menu the panel is shown first. A Dock click is no such request.
+    let batch = std.Vec.new<ui.engine.HostEvent>()
+    append_panel_event(mut batch, 5)
+    append_panel_event(mut batch, 1)
+    assert batch.len() == 3 && settings_request(batch[0]) && !settings_request(batch[1]) && !settings_request(batch[2])
+    assert reopen_visible(false, batch[0].kind)
+    append_panel_event(mut batch, 2)
+    assert batch.len() == 1
+}

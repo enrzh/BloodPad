@@ -79,6 +79,7 @@ pub fn encode_settings(s: Launcher) -> std.ffi.Ptr<()> needs { MacApps } {
         for key in group.members { record(data, "member", group.key, key) }
     }
     if s.solid { record(data, "icon-style", "v1", "solid") }
+    if s.hide_settings_button { record(data, "settings-button", "v1", "hidden") }
     for extra in s.extensions { record(data, extra.tag, extra.field, extra.value) }
     data
 }
@@ -103,6 +104,7 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
     let hidden = std.Vec.new<App>()
     let order = std.Vec.new<str>()
     let solid = false
+    let hide_settings_button = false
     let extras = std.Vec.new<ExtraRecord>()
     let groups = std.Vec.new<Folder>()
     let folders = std.Vec.new<str>()
@@ -113,6 +115,8 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
             let value = field_text(data, i, 2)
             if tag == "icon-style" && middle == "v1" && value == "solid" {
                 solid = true
+            } else if tag == "settings-button" && middle == "v1" && value == "hidden" {
+                hide_settings_button = true
             } else if tag == "tile-style" && middle == "v1" && value == "blood" {
                 // Retired option for the tiles inside the pad.
             } else {
@@ -156,6 +160,7 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
     }
     for group in groups { if group.members.len() < 2 { return false } }
     s.solid = solid
+    s.hide_settings_button = hide_settings_button
     s.extensions = move extras
     s.groups = move groups
     s.order = move order

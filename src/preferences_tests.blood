@@ -159,3 +159,30 @@ test "retired tile option is dropped and other tile records are kept" {
         assert icon_style(copy) == 1
     }
 }
+
+test "the hidden settings button survives a round trip and older files show it" {
+    provide { MacApps } {
+        let s = launcher()
+        assert !s.hide_settings_button
+        let old = encode_settings(s)
+        assert MacApps.count(old) == 2
+        s.hide_settings_button = true
+        // A later value is kept, not understood.
+        s.extensions.push(ExtraRecord { tag: "settings-button", field: "v2", value: "left" })
+        let data = encode_settings(s)
+        let copy = launcher()
+        assert decode_settings(mut copy, data) && copy.hide_settings_button && copy.extensions.len() == 1
+        let again = encode_settings(copy)
+        assert MacApps.count(again) == 4
+        // Switched off, or read from a file without the record.
+        copy.hide_settings_button = false
+        let off = encode_settings(copy)
+        assert decode_settings(mut s, off) && !s.hide_settings_button
+        copy.hide_settings_button = true
+        assert decode_settings(mut copy, old) && !copy.hide_settings_button
+        MacApps.release(old)
+        MacApps.release(data)
+        MacApps.release(again)
+        MacApps.release(off)
+    }
+}

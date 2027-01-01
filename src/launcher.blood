@@ -17,6 +17,7 @@ pub enum Action {
     Back
     Refresh
     ToggleRefresh
+    ToggleSettingsButton
     Icon { style: u32 }
     Shortcut { choice: u32 }
     Automatic
@@ -54,6 +55,7 @@ pub struct Launcher {
     before_first: u64 = 0
     page: u32 = 0
     refresh_button: bool = true
+    hide_settings_button: bool = false
     classic: bool = false
     solid: bool = false
     badges: std.Vec<ui.ImageId>
@@ -363,6 +365,7 @@ impl ui.App<Action> for Launcher {
             .Restore { index } => unhide(mut s, index)
             .Refresh => { if !s.loading { s.refresh = true } }
             .ToggleRefresh => { s.refresh_button = !s.refresh_button; s.save = true }
+            .ToggleSettingsButton => { s.hide_settings_button = !s.hide_settings_button; s.save = true }
             .Icon { style } => {
                 // Picking the same icon again retries a failed save.
                 if style > 3 || (style == icon_style(s) && !s.write_error) { return }

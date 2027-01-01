@@ -66,7 +66,9 @@ int32_t bp_menu(int32_t can_hide);
 // field 1 "folder" for an existing folder or "new" for an app to start a folder with.
 void bp_menu_moves(const BPData *rows);
 int32_t bp_front(void);
+// 1 shown, 0 hidden, -1 finished. Showing also keeps Settings… in the app menu.
 void bp_panel(int32_t state);
+// Next signal: 0 none, 1 reopen, 2 focus lost, 3 Escape, 4 ⌘, in the panel, 5 Settings… in the app menu.
 int32_t bp_event(void);
 // Main thread. Opacity of the panel from 0 to 1. Below 0.05 clicks pass through.
 void bp_fade(float alpha);

@@ -87,9 +87,9 @@ priv fn labels(mut v: ui.View<Action>, name: str, help: str, inks: Inks) {
     }
 }
 
-priv fn switch_row(s: Launcher, mut v: ui.View<Action>, id: str, name: str, active: bool, action: Action, inks: Inks) {
+priv fn switch_row(s: Launcher, mut v: ui.View<Action>, id: str, name: str, help: str, active: bool, action: Action, inks: Inks) {
     v.row(id, ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
-        labels(mut v, name, "", inks)
+        labels(mut v, name, help, inks)
         toggle(s, mut v, active)
     }
     v.on_click(action.clone())
@@ -188,7 +188,9 @@ priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.S
         v.col("icon-group", ui.Box { style: group }) { mut v => icon_choices(s, mut v, g, inks) }
         note(mut v, "icon-note", say(s, "Gilt im Dock und im Programmumschalter, solange BloodPad läuft."), inks)
         v.col("grid-group", ui.Box { style: group }) { mut v =>
-            switch_row(s, mut v, "refresh", say(s, "Aktualisieren-Taste anzeigen"), s.refresh_button, .ToggleRefresh, inks)
+            switch_row(s, mut v, "refresh", say(s, "Aktualisieren-Taste anzeigen"), "", s.refresh_button, .ToggleRefresh, inks)
+            divider(mut v, "after-refresh")
+            switch_row(s, mut v, "hide-settings", say(s, "Einstellungen-Taste ausblenden"), say(s, "Weiter erreichbar mit ⌘, oder im Menü BloodPad."), s.hide_settings_button, .ToggleSettingsButton, inks)
         }
     } else if s.page == 3 {
         v.row("identity", ui.Box { h: .Fixed(72.0), align: .Center, gap: 12.0 }.with_pad_xy(4.0, 0.0)) { mut v =>
@@ -197,7 +199,7 @@ priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.S
             labels(mut v, "BloodPad", std.text.concat("Version ", s.version), inks)
         }
         v.col("update-group", ui.Box { style: group }) { mut v =>
-            switch_row(s, mut v, "daily", say(s, "Täglich nach Updates suchen"), s.daily, .Automatic, inks)
+            switch_row(s, mut v, "daily", say(s, "Täglich nach Updates suchen"), "", s.daily, .Automatic, inks)
             divider(mut v, "after-daily")
             let result: str = if s.checking { say(s, "Prüfung läuft …") } else { say(s, s.result) }
             if s.checking { v.row("check", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(12.0, 0.0)) { mut v => labels(mut v, say(s, "Softwareupdate"), result, inks) } }
