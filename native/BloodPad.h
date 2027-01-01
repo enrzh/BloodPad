@@ -88,6 +88,9 @@ uint64_t bp_ticks(void);
 void bp_measurement(uint64_t ns);
 // Main thread. Asks Sparkle without a dialog if it is in the bundle, else BloodPadReleaseSource.
 void bp_check(void);
+// Main thread. 1 or 0 turns Sparkle's own daily check on or off, also before Sparkle has started.
+// -1 changes nothing. Returns 1 if Sparkle does the daily check, plus 2 if it is switched on.
+int32_t bp_daily(int32_t daily);
 BPData *bp_checked(void);
 BPData *bp_decode(const uint8_t *, size_t);
 // Opens Sparkle's update dialog, else the release page.

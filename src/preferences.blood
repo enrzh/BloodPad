@@ -189,6 +189,12 @@ pub fn restore(mut s: Launcher) needs { MacApps } {
     }
 }
 
+/// Hands the switch to Sparkle. True if Sparkle does the daily check, so BloodPad must not ask as well.
+pub fn sync_daily(s: Launcher) -> bool needs { MacApps } {
+    let state = MacApps.daily(if s.daily { 1 } else { 0 })
+    state == 1 || state == 3
+}
+
 pub fn sync_preferences(mut s: Launcher, mut sh: ui.Window) needs { MacApps, ui.WindowHost } {
     if s.applied != s.hotkey {
         if s.applied == 1 || s.applied == 2 { let _ = sh.unregister_hotkey(1) }
@@ -203,7 +209,8 @@ pub fn sync_preferences(mut s: Launcher, mut sh: ui.Window) needs { MacApps, ui.
         s.icon_error = MacApps.badge(icon_style(s)) == 0
         s.apply_icon = false
     }
-    if !s.checking && (s.check_now || due(s.daily, s.last, MacApps.seconds())) {
+    let sparkle = sync_daily(s)
+    if !s.checking && (s.check_now || !sparkle && due(s.daily, s.last, MacApps.seconds())) {
         s.check_now = false
         s.checking = true
         s.newer = false

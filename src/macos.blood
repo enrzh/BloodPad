@@ -2,6 +2,7 @@ namespace bloodpad
 
 pub extern service MacApps {
     fn check_updates() = "bp_check"
+    fn daily(on: i32) -> i32 = "bp_daily"
     fn checked() -> Option<std.ffi.Ptr<()>> = "bp_checked"
     fn release_page() -> i32 = "bp_release_page"
     fn records() -> std.ffi.Ptr<()> = "bp_records"

@@ -573,6 +573,7 @@ static BPData *feedRow(NSString *state, NSString *tag, NSString *notes) {
 - (void)checkForUpdateInformation;
 @property(nonatomic, readonly) BOOL canCheckForUpdates;
 @property(nonatomic, readonly) BOOL sessionInProgress;
+@property(nonatomic) BOOL automaticallyChecksForUpdates;
 @end
 @protocol BPSparkleController <NSObject>
 - (instancetype)initWithStartingUpdater:(BOOL)start updaterDelegate:(id)delegate userDriverDelegate:(id)driver;
@@ -590,6 +591,11 @@ static BPData *feedRow(NSString *state, NSString *tag, NSString *notes) {
 @property(nonatomic, copy) NSString *waiting;
 @end
 @implementation BPUpdates
+// Sparkle stores every assignment and restarts its schedule, so assign only real changes.
+- (void)follow:(BOOL)daily {
+    if (self.controller.updater.automaticallyChecksForUpdates == daily) return;
+    self.controller.updater.automaticallyChecksForUpdates = daily;
+}
 - (void)check:(id)sender {
     if (self.stepAside) self.stepAside();
     [self.controller checkForUpdates:sender];
@@ -629,7 +635,7 @@ static BPData *feedRow(NSString *state, NSString *tag, NSString *notes) {
 @end
 
 // nil without a feed or framework in the bundle, or if Sparkle refuses the configuration.
-BPUpdates *BPStartUpdates(NSBundle *bundle, void (^stepAside)(void)) {
+BPUpdates *BPStartUpdates(NSBundle *bundle, BOOL daily, void (^stepAside)(void)) {
     if (!releaseURL([bundle objectForInfoDictionaryKey:@"SUFeedURL"])) return nil;
     NSBundle *framework = [NSBundle bundleWithPath:
         [bundle.privateFrameworksPath stringByAppendingPathComponent:@"Sparkle.framework"]];
@@ -642,6 +648,8 @@ BPUpdates *BPStartUpdates(NSBundle *bundle, void (^stepAside)(void)) {
     made.stepAside = stepAside;
     made.controller = [(id<BPSparkleController>)[NSClassFromString(@"SPUStandardUpdaterController") alloc]
         initWithStartingUpdater:NO updaterDelegate:made userDriverDelegate:made];
+    // Before the start, so a switched off check never goes online.
+    [made follow:daily];
     if (!made.controller || ![made.controller.updater startUpdater:&error]) {
         NSLog(@"BloodPad: Sparkle did not start: %@", error.localizedDescription);
         return nil;
@@ -672,6 +680,18 @@ BPData *bp_decode(const uint8_t *bytes, size_t count) {
 }
 
 static BPUpdates *updates;
+static BOOL dailyWanted, updatesTried;
+int32_t BPDaily(BPUpdates *target, BOOL starting, int32_t daily) {
+    if (daily >= 0) dailyWanted = daily != 0;
+    [target follow:dailyWanted];
+    return (target || starting ? 1 : 0) | (dailyWanted ? 2 : 0);
+}
+int32_t bp_daily(int32_t daily) {
+    @autoreleasepool {
+        BOOL starting = !updatesTried && [NSBundle.mainBundle objectForInfoDictionaryKey:@"SUFeedURL"];
+        return BPDaily(updates, starting, daily);
+    }
+}
 void bp_check(void) {
     @autoreleasepool {
         if (fetching || feedResult) return;
@@ -986,7 +1006,8 @@ void bp_panel(int32_t state) {
     // After the first panel, so loading Sparkle does not delay it.
     if (state) dispatch_once(&once, ^{
         dispatch_async(dispatch_get_main_queue(), ^{
-            updates = BPStartUpdates(NSBundle.mainBundle, ^{ [events resigned:nil]; });
+            updates = BPStartUpdates(NSBundle.mainBundle, dailyWanted, ^{ [events resigned:nil]; });
+            updatesTried = YES;
             BPUpdatesItem(NSApp.mainMenu, updates);
         });
     });

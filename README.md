@@ -142,9 +142,9 @@ Settings are written atomically to `~/Library/Application Support/BloodPad/setti
 
 BloodPad uses [Sparkle 2](https://sparkle-project.org). Versions up to 1.2.1 do not contain it and need one last manual download.
 
-- **Feed.** Sparkle reads `https://enrzh.github.io/BloodPad/appcast.xml`, which is [`docs/appcast.xml`](docs/appcast.xml) served by GitHub Pages from `/docs` on `main`. It is fetched about once a day and whenever you ask. No system profile is sent.
+- **Feed.** Sparkle reads `https://enrzh.github.io/BloodPad/appcast.xml`, which is [`docs/appcast.xml`](docs/appcast.xml) served by GitHub Pages from `/docs` on `main`. It is fetched whenever you ask, and about once a day if **Check for updates daily** is on (off by default). No system profile is sent.
 - **Your choice.** Nothing is downloaded or installed until you confirm it in the update dialog. The daily check never interrupts you: it puts a badge on the Dock icon, and the dialog opens when you choose **Check for Updates…**.
-- **Settings.** **Check Now** under About & Updates asks the same feed without a dialog. **Check for updates daily** there refreshes only that line; it does not turn off Sparkle's own daily check. To do that, run `defaults write local.bloodpad.launcher SUEnableAutomaticChecks -bool false`.
+- **Settings.** **Check Now** under About & Updates asks the same feed without a dialog. **Check for updates daily** there turns Sparkle's daily check on or off.
 - **Signatures.** Every update must carry an EdDSA signature matching `SUPublicEDKey` in `Info.plist`. The private key exists only in the maintainer's macOS Keychain.
 - **Ad-hoc signing.** BloodPad has no Developer ID, so the EdDSA signature is the only proof of origin for an update. macOS may ask for permission to let BloodPad manage apps when it replaces itself, and privacy permissions may have to be granted again.
 
@@ -180,6 +180,7 @@ Declared in [`native/BloodPad.h`](native/BloodPad.h). Input paths are absolute U
 | `bp_english` | 1 for an English interface, 0 for German. Takes one language identifier; empty uses the first preferred language of macOS. |
 | `bp_badge`, `bp_badge_pixels` | Main thread. Sets or previews BloodPad's own icon, 0 to 3. Applies while the app is running. |
 | `bp_records`, `bp_add`, `bp_save`, `bp_load` | Builds, writes and reads the settings records, three UTF-8 fields each. |
+| `bp_daily` | Main thread. Turns Sparkle's daily check on (1) or off (0), −1 only asks. Returns 1 if Sparkle does the daily check, plus 2 if it is on. |
 | `bp_check`, `bp_checked`, `bp_decode`, `bp_release_page` | Update check through Sparkle or `BloodPadReleaseSource`, its result, response parsing and opening the update dialog or release page. |
 | `bp_info`, `bp_colors`, `bp_seconds`, `bp_ticks`, `bp_measurement` | Version and system state, system colours, clocks and the search measurement. |
 | `bp_release` | Release every snapshot, task and icon exactly once. NULL is allowed. |

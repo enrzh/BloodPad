@@ -509,14 +509,18 @@ static void checkSettingsItem(void) {
 - (void)standardUserDriverWillHandleShowingUpdate:(BOOL)handles forUpdate:(id)update state:(id)state;
 @end
 extern void BPUpdatesItem(NSMenu *, id);
-extern BPUpdates *BPStartUpdates(NSBundle *, void (^)(void));
+extern BPUpdates *BPStartUpdates(NSBundle *, BOOL, void (^)(void));
+extern int32_t BPDaily(BPUpdates *, BOOL, int32_t);
 
 // Stands in for Sparkle's controller and updater. Nothing here goes online.
 @interface FakeSparkle : NSObject
 @property(nonatomic, strong) NSMutableArray<NSString *> *log;
 @property(nonatomic) BOOL canCheckForUpdates, sessionInProgress;
+@property(nonatomic) BOOL automaticallyChecksForUpdates;
+@property(nonatomic) int changes;
 @end
 @implementation FakeSparkle
+- (void)setAutomaticallyChecksForUpdates:(BOOL)on { _automaticallyChecksForUpdates = on; self.changes++; }
 - (id)updater { return self; }
 - (void)checkForUpdates:(id)sender { [self.log addObject:@"dialog"]; }
 - (void)checkForUpdateInformation { [self.log addObject:@"probe"]; }
@@ -612,7 +616,25 @@ static void checkUpdatesItem(void) {
     CHECK(busy && sparkle.log.count == 3 && [readText(busy, 0, 0) isEqual:@"timeout"]);
     bp_release(busy);
     // No feed in this bundle, so nothing is loaded.
-    CHECK(!BPStartUpdates(NSBundle.mainBundle, nil));
+    CHECK(!BPStartUpdates(NSBundle.mainBundle, YES, nil));
+}
+
+// The switch in the settings is the only truth for Sparkle's daily check.
+static void checkDailySwitch(void) {
+    FakeSparkle *sparkle = [FakeSparkle new];
+    sparkle.automaticallyChecksForUpdates = YES; // SUEnableAutomaticChecks
+    sparkle.changes = 0;
+    BPUpdates *updates = [BPUpdates new];
+    updates.controller = sparkle;
+    // Known before Sparkle has started, then applied.
+    CHECK(BPDaily(nil, YES, 0) == 1);
+    CHECK(BPDaily(updates, NO, -1) == 1 && !sparkle.automaticallyChecksForUpdates && sparkle.changes == 1);
+    CHECK(BPDaily(updates, NO, 0) == 1 && sparkle.changes == 1);
+    CHECK(BPDaily(updates, NO, 1) == 3 && sparkle.automaticallyChecksForUpdates && sparkle.changes == 2);
+    CHECK(BPDaily(updates, NO, 1) == 3 && sparkle.changes == 2);
+    CHECK(BPDaily(updates, NO, 0) == 1 && !sparkle.automaticallyChecksForUpdates && sparkle.changes == 3);
+    // Without Sparkle BloodPad keeps its own daily check.
+    CHECK(bp_daily(1) == 2 && bp_daily(-1) == 2 && bp_daily(0) == 0);
 }
 
 // The Info.plist that bundle.sh writes, and the feed it points to.
@@ -667,6 +689,7 @@ int main(void) {
         checkReopenWakes();
         checkSettingsItem();
         checkUpdatesItem();
+        checkDailySwitch();
         checkUpdateFiles();
         NSFileManager *fm = NSFileManager.defaultManager;
         NSString *root = [[fm.currentDirectoryPath stringByAppendingPathComponent:@".blood/build"] stringByAppendingPathComponent:NSUUID.UUID.UUIDString];

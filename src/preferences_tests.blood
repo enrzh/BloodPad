@@ -186,3 +186,27 @@ test "the hidden settings button survives a round trip and older files show it" 
         MacApps.release(off)
     }
 }
+
+test "the daily switch reaches Sparkle after loading and with every toggle" {
+    provide { MacApps } {
+        let scene = ui.Scene.open<Action>(1024, 960.0, 680.0)
+        defer scene.close()
+        let s = launcher()
+        // No Sparkle in a test binary, so BloodPad keeps its own check.
+        assert !sync_daily(s) && MacApps.daily(-1) == 0
+        for on in [true, false, true] {
+            ui.dispatch(mut scene, mut s, Action.Automatic)
+            assert s.daily == on && s.save
+            assert !sync_daily(s) && MacApps.daily(-1) == (if on { 2 } else { 0 })
+        }
+        let data = encode_settings(s)
+        let next = launcher()
+        let _ = sync_daily(next)
+        assert MacApps.daily(-1) == 0
+        assert decode_settings(mut next, data)
+        MacApps.release(data)
+        let _ = sync_daily(next)
+        assert MacApps.daily(-1) == 2
+        let _ = MacApps.daily(0)
+    }
+}
