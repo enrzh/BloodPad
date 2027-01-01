@@ -1,0 +1,170 @@
+namespace bloodpad
+
+// 13 apps on pages of 3 x 2, as they are right after the first scan.
+priv fn opened() -> Launcher {
+    let s = launcher()
+    s.columns = 3
+    s.lines = 2
+    let rows = std.Vec.new<App>()
+    for i in 0..13u64 {
+        let name: str = "Tool "
+        name.push_char(std.text.Char(65u32 + i.to_u32()))
+        rows.push(app(name, std.text.concat("/", name), name))
+    }
+    publish(mut s, rows, false)
+    s
+}
+
+// The same way as in run_launcher.
+priv fn press(mut s: Launcher, code: i32) {
+    let ev = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: code, b: 0, t_ns: 1 }
+    assert grid_key(s, ev)
+    grid_navigate(mut s, ev)
+}
+
+priv fn search_for(mut s: Launcher, mut scene: ui.Scene<Action>, text: str) {
+    ui.dispatch(mut scene, mut s, Action.Query { value: text.clone() })
+}
+
+test "the pad opens without a selection and Return starts nothing" {
+    let s = opened()
+    assert !selection_shown(s)
+    press(mut s, 13)
+    assert !s.request && !s.pending && s.folder == "" && !selection_shown(s)
+    // A later scan brings no selection either.
+    let rows = s.apps.clone()
+    publish(mut s, rows, false)
+    assert !selection_shown(s)
+}
+
+test "any first arrow key shows the first tile, the next ones move on" {
+    for code in [0xf700i32, 0xf701, 0xf702, 0xf703] {
+        let s = opened()
+        press(mut s, code)
+        assert selection_shown(s) && s.selected == 0 && s.first == 0 && !s.request
+    }
+    let s = opened()
+    press(mut s, 0xf703)
+    press(mut s, 0xf703)
+    assert s.selected == 1
+    press(mut s, 0xf701)
+    assert s.selected == 4
+    press(mut s, 0xf702)
+    press(mut s, 0xf700)
+    assert s.selected == 0 && selection_shown(s)
+    press(mut s, 13)
+    assert s.request
+}
+
+test "an arrow key without tiles or during a launch shows nothing" {
+    let s = launcher()
+    press(mut s, 0xf703)
+    assert !selection_shown(s) && s.selected == 0
+    let t = opened()
+    t.pending = true
+    press(mut t, 0xf703)
+    assert !selection_shown(t)
+}
+
+test "after paging the first arrow key starts on the page in view" {
+    let s = opened()
+    turn(mut s, 1)
+    assert !selection_shown(s)
+    press(mut s, 0xf703)
+    assert selection_shown(s) && s.selected == 6 && s.first == 2
+    // A new app in front moves the hidden selection, but the first arrow key still skips nothing.
+    let t = opened()
+    let rows = t.apps.clone()
+    rows.push(app("new", "/New", "A New One"))
+    publish(mut t, rows, false)
+    press(mut t, 0xf701)
+    assert t.selected == 0 && t.hits[0].name == "A New One"
+}
+
+test "closing and reopening hide the selection, a visible reopen keeps it" {
+    let s = opened()
+    press(mut s, 0xf703)
+    press(mut s, 0xf703)
+    prepare_reopen(mut s, true, 960.0, 680.0)
+    assert selection_shown(s) && s.selected == 1
+    prepare_reopen(mut s, false, 960.0, 680.0)
+    assert !selection_shown(s)
+    press(mut s, 13)
+    assert !s.request
+    press(mut s, 0xf703)
+    assert selection_shown(s) && s.selected == 0
+    let _ = settle_hidden(mut s)
+    assert !selection_shown(s)
+}
+
+test "a search selects its first hit, an emptied one hides the selection" {
+    let s = opened()
+    let scene = ui.Scene.open<Action>(1024, 1000.0, 600.0)
+    defer scene.close()
+    search_for(mut s, mut scene, "tool")
+    assert selection_shown(s) && s.selected == 0
+    // Results are already selected, so the first arrow key moves.
+    press(mut s, 0xf703)
+    assert s.selected == 1
+    search_for(mut s, mut scene, "tool c")
+    assert selection_shown(s) && s.selected == 0 && s.hits[0].name == "Tool C"
+    search_for(mut s, mut scene, "")
+    assert !selection_shown(s)
+    press(mut s, 13)
+    assert !s.request
+    // Escape empties the search the same way, also after arrow keys before it.
+    press(mut s, 0xf703)
+    search_for(mut s, mut scene, "tool d")
+    press(mut s, 27)
+    assert s.query == "" && !selection_shown(s) && !s.closing
+    search_for(mut s, mut scene, "tool d")
+    press(mut s, 13)
+    assert s.request && s.hits[s.selected].name == "Tool D"
+}
+
+priv fn with_folder() -> Launcher {
+    let s = opened()
+    let keys = std.Vec.new<str>()
+    keys.push(s.apps[0].key.clone())
+    keys.push(s.apps[1].key.clone())
+    s.groups.push(Folder { key: "folder:x", title: "Ordner", members: move keys })
+    s.order.push("folder:x")
+    refilter(mut s)
+    s
+}
+
+test "a folder keeps the way it was opened: keys show the selection, a click doesn't" {
+    let s = with_folder()
+    press(mut s, 0xf703)
+    press(mut s, 13)
+    assert s.folder == "folder:x" && selection_shown(s) && s.selected == 0
+    press(mut s, 0xf703)
+    assert s.selected == 1
+    press(mut s, 27)
+    assert s.folder == "" && selection_shown(s) && s.hits[s.selected].key == "folder:x"
+
+    let t = with_folder()
+    let scene = ui.Scene.open<Action>(1024, 1000.0, 600.0)
+    defer scene.close()
+    t.dirty = false
+    ui.dispatch(mut scene, mut t, Action.Pick { index: 0 })
+    assert t.folder == "folder:x" && !selection_shown(t)
+    press(mut t, 13)
+    assert !t.request
+    press(mut t, 0xf703)
+    assert selection_shown(t) && t.selected == 0
+    // A click starts an app with or without a selection.
+    t.marked = false
+    t.dirty = false
+    ui.dispatch(mut scene, mut t, Action.Pick { index: 1 })
+    assert t.request && t.selected == 1
+}
+
+test "the list of hidden apps reacts to the first arrow key as before" {
+    let s = opened()
+    s.hidden.push(app("x", "/X", "X"))
+    s.hidden.push(app("y", "/Y", "Y"))
+    switch_page(mut s, 2)
+    press(mut s, 0xf701)
+    assert s.selected == 1
+}

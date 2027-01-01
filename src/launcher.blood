@@ -96,6 +96,8 @@ pub struct Launcher {
     lines: u64 = 4
     first: u64 = 0
     selected: u64 = 0
+    // Arrow keys have brought up the selection. Until then `selected` has no frame and Return ignores it.
+    marked: bool = false
     loading: bool = true
     incomplete: bool = false
     pending: bool = false
@@ -134,6 +136,9 @@ priv fn results(s: Launcher, hidden: [str]) -> std.Vec<App> {
     for row in search(tiles, hidden, s.query) { rows.push(row.clone()) }
     rows
 }
+
+/// Whether the grid shows which tile Return opens: after an arrow key, and always for search results.
+pub fn selection_shown(s: Launcher) -> bool { s.marked || s.query.len > 0 }
 
 pub fn refilter(mut s: Launcher) {
     cancel_drag(mut s)
@@ -401,6 +406,7 @@ impl ui.App<Action> for Launcher {
             .Query { value } => {
                 if s.page != 0 || s.folder.len > 0 { return }
                 s.query = value.clone()
+                s.marked = false
                 refilter(mut s)
             }
             .Turn { number } => {

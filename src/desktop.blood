@@ -97,7 +97,7 @@ priv struct Sheet {
 }
 
 priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, item: u64, page: Sheet, grow: f32, glow: f32, g: DesktopLayout, label: ui.StyleId) {
-    let active = page.live && !s.drag.active && item == s.selected
+    let active = page.live && !s.drag.active && selection_shown(s) && item == s.selected
     let size = ease(grow)
     let surface = v.style(ui.Style {
         radius: 21.0, border_w: if glow > 0.0 { 3.0 } else if active { 1.0 } else { 0.0 },

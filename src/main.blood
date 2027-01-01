@@ -140,6 +140,7 @@ pub fn prepare_reopen(mut s: Launcher, visible: bool, width: f32, height: f32) {
     s.page = 0
     if !visible {
         s.query = ""
+        s.marked = false
         refilter(mut s)
     } else {
         reset_motion(mut s)
@@ -168,14 +169,22 @@ pub fn grid_navigate(mut s: Launcher, ev: ui.engine.HostEvent) {
         if s.drag.pressed { cancel_drag(mut s) }
         else if s.pending { s.closing = true }
         else if s.page != 0 { switch_page(mut s, 0) }
-        else if s.folder.len == 0 && s.query.len > 0 { s.query = ""; refilter(mut s) }
+        else if s.folder.len == 0 && s.query.len > 0 { s.query = ""; s.marked = false; refilter(mut s) }
         else { navigate(mut s, 27) }
         return
     }
     if ev.a == 44 { switch_page(mut s, 1); return }
     if (ev.mods & 15u32) == 1 {
         scroll_grid(mut s, if ev.a == 0xf702 { 640 } else { -640 })
-    } else { navigate(mut s, ev.a) }
+    } else if s.page == 0 && !selection_shown(s) { show_selection(mut s, ev.a) }
+    else { navigate(mut s, ev.a) }
+}
+
+// The first arrow key only brings up the selection, on the first tile of the page in view. Return has nothing to open yet.
+priv fn show_selection(mut s: Launcher, code: i32) {
+    if code == 13 || s.hits.is_empty() || s.pending || s.request { return }
+    s.selected = std.num.min(s.first * s.columns, s.hits.len() - 1)
+    s.marked = true
 }
 
 pub fn grid_scroll(mut s: Launcher, ev: ui.engine.HostEvent) {
@@ -278,6 +287,7 @@ priv fn collect(mut sh: ui.Window, mut s: Launcher, jobs: [Option<std.ffi.Ptr<()
 pub fn settle_hidden(mut s: Launcher) -> std.Vec<ui.ImageId> {
     dismissed(mut s)
     s.query = ""
+    s.marked = false
     refilter(mut s)
     s.flow.shown = false
     rest_flow(mut s)
