@@ -521,3 +521,43 @@ test "a long name wraps inside the concentric frame and never widens it" {
         }
     }
 }
+
+// The titles of the apps that are cut with this layout.
+priv fn cut_names(s: Launcher, g: DesktopLayout) -> u64 {
+    let n: u64 = 0
+    for row in s.apps { if wrap_title(row.name, g.label, 0).len() > g.titles.to_u64() { n += 1 } }
+    n
+}
+
+test "an impossible title does not cut others that fit with fewer lines" {
+    let endless = std.text.concat(std.text.concat(LONG, LONG), LONG)
+    for (w, h) in [(1280.0f32, 800.0f32), (1440.0, 900.0), (1920.0, 1080.0)] {
+        for inside in [false, true] {
+            let s = tiles(w, h, (true, ALL_LINES), inside)
+            s.groups[0].title = "TV"
+            for i in 0..s.apps.len() { s.apps[i].name = if i == 1 { endless.clone() } else if i == 2 { "Network Manager Console" } else { "Mail" } }
+            refilter(mut s)
+            let g = desktop_layout(s, w, h)
+            assert !some_frame_holds(s, endless, w, h)
+            let lines = wrap_title("Network Manager Console", g.label, g.titles)
+            for line in lines { assert title_width(line) <= g.label }
+            assert cut_names(s, g) == 1 && same((g.wide - g.body) * 0.5, g.pad)
+            if h == 800.0 { assert g.titles == 3 }
+            // Without the impossible one nothing is cut either.
+            s.apps[1].name = "Mail"
+            assert cut_names(s, desktop_layout(s, w, h)) == 0
+        }
+    }
+}
+
+test "if every number of lines cuts the same titles, the fewest lines keep the largest picture" {
+    for (w, h) in SIZES {
+        let s = tiles(w, h, (true, ALL_LINES), false)
+        s.groups[0].title = "TV"
+        for i in 0..s.apps.len() { s.apps[i].name = if i == 1 { std.text.concat(std.text.concat(LONG, LONG), LONG) } else { "Mail" } }
+        let g = desktop_layout(s, w, h)
+        s.title_lines = 2
+        // Never fewer than the setting with two lines.
+        assert g.titles == 2 && g.icon == desktop_layout(s, w, h).icon
+    }
+}
