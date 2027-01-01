@@ -31,12 +31,10 @@ pub struct DesktopLayout {
 /// than the transparent margin of the largest picture, 128 points.
 pub const FRAME_PAD: f32 = 12.25
 /// Free room in a cell goes to the frame up to this distance. Then a picture of 128 points has the same distance
-/// on all sides of a frame that is as wide as FRAME_WIDE.
+/// on all sides, and "Systemeinstellungen" fits below it in one line.
 pub const FRAME_PAD_MOST: f32 = 23.0
 /// Between the sides of the frame and the longest title, which has to clear the round corners at the bottom.
 pub const TITLE_INSET: f32 = 8.0
-/// The widest frame around a picture. "Systemeinstellungen" fits into it in one line.
-pub const FRAME_WIDE: f32 = ICON_MOST * BODY + 2.0 * FRAME_PAD_MOST
 /// An open folder keeps this much free above its first and below its last row of cells.
 pub const TRAY_PAD: f32 = 14.0
 /// App pictures carry a transparent margin. This part of their size is the visible shape.
@@ -75,8 +73,8 @@ priv fn framing(widest: f32, highest: f32, least: f32, titles: u32) -> Framing {
     Framing { icon: icon, pad: pad, wide: body + 2.0 * pad, high: body + below + 2.0 * pad, below: below }
 }
 
-/// Only the size of the cells and the title setting decide, never a single title. Whole titles are the
-/// exception: the longest one decides for all tiles.
+/// Only the size of the cells and the title setting decide, never a single title. Only with whole
+/// titles the longest one decides how many lines every tile keeps free.
 pub fn desktop_layout(s: Launcher, w: f32, h: f32) -> DesktopLayout {
     let pitch = smaller(220.0, w * 0.84 / s.columns.to_f32())
     let band: f32 = 64.0
@@ -92,17 +90,21 @@ pub fn desktop_layout(s: Launcher, w: f32, h: f32) -> DesktopLayout {
     let titles = if !s.show_titles { 0u32 } else if whole { 1 } else { std.num.min(fit, s.title_lines) }
     let f = framing(widest, highest, least, titles)
     if whole {
-        // More lines leave a smaller picture and a narrower frame. Take the first one that holds every title.
-        while titles <= fit && title_rows(s, f.wide - 2.0 * TITLE_INSET) > titles {
-            titles += 1
-            f = framing(widest, highest, least, titles)
-        }
-        if titles > fit {
-            // There is none. Rather than cutting the title, the frame gets wider than the picture asks for.
-            let wide = smaller(widest, FRAME_WIDE)
-            titles = std.num.min(fit, title_rows(s, wide - 2.0 * TITLE_INSET))
-            f = framing(widest, highest, least, titles)
-            f.wide = std.num.max(f.wide, wide)
+        // More lines leave a smaller picture and a narrower frame. Take the first one that holds every title. If
+        // there is none, the one with the most room for text: the frame never gets wider for a title.
+        let most: f32 = 0.0
+        let n: u32 = 1
+        while n <= fit {
+            let next = framing(widest, highest, least, n)
+            let label = next.wide - 2.0 * TITLE_INSET
+            let holds = title_rows(s, label) <= n
+            if holds || label * n.to_f32() > most {
+                most = label * n.to_f32()
+                titles = n
+                f = next
+            }
+            if holds { break }
+            n += 1
         }
     }
     let body = f.icon * BODY
