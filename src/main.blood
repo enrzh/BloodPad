@@ -367,7 +367,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             let state = MacApps.launch_state()
             if completed_launch(mut s, state) { previous = 0; s.closing = true; s.flow.shown = false }
             if state < 0 { s.pending = false; s.failed = true; s.flow.shown = true; ui.dispatch(mut scene, mut s, Action.Focus) }
-            if launch_overdue(s, sent, MacApps.ticks()) { s.closing = true }
+            if launch_overdue(s, sent, MacApps.ticks()) { previous = 0; s.closing = true }
         }
         if visible && s.drag.active { edge_tick(mut s, MacApps.ticks()); scene.invalidate() }
         if visible && (s.page == 3 || s.page == 5) && s.badges.is_empty() { load_badges(mut sh, mut s); scene.invalidate() }
@@ -474,6 +474,8 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                 if s.editing_order { flush_preferences(mut s) }
                 if captured || s.dirty { scene.invalidate() }
                 if captured && old_folder != s.folder {
+                    // Start the zoom now, so a click in the same batch meets its guard.
+                    step_flow(mut s, MacApps.ticks(), still)
                     load_icons(mut sh, mut s)
                     paint(mut sh, mut scene, mut s)
                     if s.folder.len == 0 { ui.dispatch(mut scene, mut s, Action.Focus) }
@@ -502,7 +504,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                 if ev.a == 27 && s.page == 0 && !s.closing { ui.dispatch(mut scene, mut s, Action.Focus) }
                 scene.invalidate()
             } else if ev.kind == ui.engine.EV_SCROLL && (s.page == 0 || s.page == 2) {
-                if nearby { let _ = fetch_icons(mut sh, mut s, nearby_icons(s), 1000); nearby = false }
+                if nearby { while load_nearby(mut sh, mut s) {}; nearby = false }
                 grid_scroll(mut s, ev)
                 scene.invalidate()
             } else if !sh.route_event(ev, mut scene, mut s) {
@@ -515,6 +517,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             }
             if s.editing_order || s.editing_hidden { flush_preferences(mut s) }
             if old_page != s.page || old_folder != s.folder {
+                if old_folder != s.folder { step_flow(mut s, MacApps.ticks(), still) }
                 if s.dirty { load_icons(mut sh, mut s) }
                 scene.invalidate()
                 paint(mut sh, mut scene, mut s)

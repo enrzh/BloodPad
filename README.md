@@ -77,12 +77,14 @@ Gemessen am 01.01.2027 auf dem Mac mini (1080p, einfache Auflösung, eigener lee
 
 | Wert | 1.0 (3efa2b5) | 1.1 |
 | --- | --- | --- |
-| Speicher sichtbar nach Start | 94,4 MB | 88 MB (mehrere Läufe 87–94) |
-| Speicher verborgen | 68,3 MB | 43 MB (mehrere Läufe 43–47) |
-| Speicher verborgen nach 12 Öffnungen | 66,6 MB | 44 MB |
-| Wieder öffnen bis Fenster sichtbar, Median / Maximum | 153 / 249 ms | 1 / 36 ms (je 12 Öffnungen, schlechtester von zwei Läufen) |
+| Speicher sichtbar nach Start | 94 MB | 87–89 MB |
+| Speicher verborgen | 68 MB | 43 MB |
+| Speicher verborgen nach 12 Öffnungen | 67 MB | 44–45 MB |
+| Öffnen bis das Fenster etwas zeigt, Median / Maximum | 166 / 241 ms | 7 / 48 ms |
+| Öffnen bis 90 % Deckkraft | 166 / 241 ms | 74 / 85 ms |
+| Öffnen bis volle Deckkraft | 166 / 241 ms | 168 / 200 ms |
 
-Speicher ist der physische Footprint. Die Öffnungszeit endet, wenn das Fenster sichtbar gemeldet wird, nicht mit dem ersten Bild oder dem Ende der Animation. Retina-Bildschirme brauchen mehr.
+Speicher ist der physische Footprint. 1.0 erscheint ohne Übergang, 1.1 blendet ein. Gemessen sind Sichtbarkeit und Deckkraft des Fensters, nicht das erste Bild auf dem Schirm. Retina-Bildschirme brauchen mehr.
 
 ## Bundle
 

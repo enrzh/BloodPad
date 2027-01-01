@@ -10,7 +10,7 @@ pub struct Icon {
 
 pub struct Want { path: str, side: u32 }
 
-// Pictures outside the current and neighbouring pages stay only within this limit.
+// Everything but the pictures on screen stays within this limit.
 pub const ICON_BUDGET: u64 = 6291456
 
 pub fn icon_bytes(side: u32) -> u64 { side.to_u64() * side.to_u64() * 4 }
