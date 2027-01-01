@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>BloodPad</title>
+    <link>https://enrzh.github.io/BloodPad/appcast.xml</link>
+    <description>BloodPad releases</description>
+    <language>en</language>
+    <item>
+      <title>BloodPad 1.2.1</title>
+      <pubDate>Fri, 01 Jan 2027 19:09:32 GMT</pubDate>
+      <link>https://github.com/enrzh/BloodPad/releases/tag/v1.2.1</link>
+      <description>&lt;p&gt;&lt;a href="https://github.com/enrzh/BloodPad/releases/tag/v1.2.1"&gt;What's new in BloodPad 1.2.1&lt;/a&gt;&lt;/p&gt;</description>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <enclosure url="https://github.com/enrzh/BloodPad/releases/download/v1.2.1/BloodPad-1.2.1-macOS.dmg" sparkle:version="1.2.1" sparkle:shortVersionString="1.2.1" length="6405267" type="application/octet-stream" sparkle:edSignature="UJ/facfr+HGWOd4SSY970YGDlOf+QAr56LWv5tld+PvNIOzXnwU3mGCW7j31A11hN/4nfkrUQrsyEtd6y+oOCQ==" />
+    </item>
+  </channel>
+</rss>

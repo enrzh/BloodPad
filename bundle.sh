@@ -2,7 +2,15 @@
 set -eu
 cd "$(dirname "$0")"
 version=1.2.1
+# Sparkle is not in Git, see "Build from source" in the README.
+sparkle_version=2.11.2
+sparkle=${SPARKLE_DIR:-/Volumes/Predator/Developer/BloodPad/Sparkle/$sparkle_version}
 build=.blood/build
+found=$(plutil -extract CFBundleShortVersionString raw "$sparkle/Sparkle.framework/Resources/Info.plist" 2>/dev/null) || found=none
+if [ "$found" != "$sparkle_version" ]; then
+    echo "bundle: needs Sparkle $sparkle_version in $sparkle (found: $found), set SPARKLE_DIR" >&2
+    exit 1
+fi
 mkdir -p "$build"
 export TMPDIR="$PWD/$build"
 blood build --offline -o "$build/BloodPad"
@@ -34,14 +42,30 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>ruby.icns</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleVersion</key><string>$version</string>
 <key>LSMultipleInstancesProhibited</key><true/>
 <key>NSHighResolutionCapable</key><true/>
+<key>SUFeedURL</key><string>https://enrzh.github.io/BloodPad/appcast.xml</string>
+<key>SUPublicEDKey</key><string>3Qv7rb/RZDv3i0vGSS9mhH4lc1oRxNO78R0putQ5gto=</string>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUAllowsAutomaticUpdates</key><false/>
+<key>SUAutomaticallyUpdate</key><false/>
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
-codesign --force --sign - --timestamp=none "$app"
-codesign --verify --strict --verbose "$app"
+# The XPC services are only for sandboxed apps, the headers only for building.
+framework="$app/Contents/Frameworks/Sparkle.framework"
+mkdir "$app/Contents/Frameworks"
+ditto "$sparkle/Sparkle.framework" "$framework"
+for name in XPCServices Headers PrivateHeaders Modules; do
+    rm -rf "$framework/$name" "$framework/Versions/B/$name"
+done
+cp "$sparkle/LICENSE" "$resources/Sparkle-LICENSE.txt"
+# Sign from the inside out.
+for part in "$framework/Versions/B/Autoupdate" "$framework/Versions/B/Updater.app" "$framework" "$app"; do
+    codesign --force --sign - --timestamp=none "$part"
+done
+codesign --verify --deep --strict --verbose "$app"
 if [ -e "$build/BloodPad.app" ]; then
     mv "$build/BloodPad.app" "$stage/previous.app"
 fi

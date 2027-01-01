@@ -4,7 +4,7 @@ Gilt für alle, die an diesem Repo arbeiten, Menschen und Agents. Der aktuelle S
 
 ## Ziel
 
-BloodPad ist ein kleiner, schneller App-Launcher für macOS auf Apple Silicon: öffnen, tippen, Return, die App ist vorn und BloodPad weg. Dieser Ablauf geht ganz ohne Maus. Daten bleiben lokal: kein Konto, kein Hintergrunddienst, keine Telemetrie. Ins Netz geht höchstens die Update-Prüfung, sobald eine Quelle bestätigt ist.
+BloodPad ist ein kleiner, schneller App-Launcher für macOS auf Apple Silicon: öffnen, tippen, Return, die App ist vorn und BloodPad weg. Dieser Ablauf geht ganz ohne Maus. Daten bleiben lokal: kein Konto, kein Hintergrunddienst, keine Telemetrie. Ins Netz geht nur die Update-Prüfung mit Sparkle 2 gegen `docs/appcast.xml` auf GitHub Pages.
 
 ## Aufbau
 
@@ -30,7 +30,7 @@ BloodPad ist ein kleiner, schneller App-Launcher für macOS auf Apple Silicon: �
 - **Keine echten Apps verändern, starten oder deinstallieren** und keine echten Einstellungen in Tests. Nur erfundene Bundles und Daten. Ein laufendes BloodPad nicht beenden.
 - **Keine privaten System-APIs**, globalen Tastenmonitore oder zusätzlichen Berechtigungen. Kein Systemkürzel ungefragt belegen.
 - **Ausgeblendete Apps nie von selbst einblenden**, kein stilles Zurücksetzen beschädigter Einstellungen.
-- **Keine erfundene Update-Quelle**, keine automatische Installation.
+- **Keine erfundene Update-Quelle**, keine automatische Installation: Sparkle lädt und installiert erst nach Zustimmung. Der private EdDSA-Schlüssel bleibt im Schlüsselbund.
 - **Keine Zugangsdaten oder privaten Daten** in Code, Logs, Bildern oder Commits.
 - **Kein Push, Merge, Release oder Installieren** ohne Enricos Ja für genau diesen Stand.
 

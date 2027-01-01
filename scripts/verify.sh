@@ -39,7 +39,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
 # An own home and no cached verdicts: every test really runs.
-mkdir -p "$tmp/home" "$tmp/tmp" "$tmp/.blood/build" && ln -s "$repo/Assets" "$tmp/Assets" || die "can't prepare $tmp"
+mkdir -p "$tmp/home" "$tmp/tmp" "$tmp/.blood/build" && ln -s "$repo/Assets" "$repo/docs" "$repo/bundle.sh" "$tmp/" || die "can't prepare $tmp"
 export HOME=$tmp/home TMPDIR=$tmp/tmp BLOOD_NO_VERDICT_CACHE=1
 
 failed=0
@@ -53,7 +53,7 @@ step() { # step <name> <command...>; output goes to $log, and its end is shown o
   return 1
 }
 
-native_tests() { # they look for Assets and .blood/build in the working directory
+native_tests() { # they look for Assets, docs, bundle.sh and .blood/build in the working directory
   (cd "$tmp" && ./native-tests) || return
   grep -qx 'BloodPad native tests passed' "$log" || { echo "the tests ended without their closing line"; return 1; }
 }

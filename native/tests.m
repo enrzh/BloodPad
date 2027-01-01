@@ -496,6 +496,149 @@ static void checkSettingsItem(void) {
     CHECK([events filterKey:comma active:YES keyWindow:(id)panel] == nil && [events.queue isEqual:@[@4]]);
 }
 
+@interface BPUpdates : NSObject
+@property(nonatomic, strong) id controller;
+@property(nonatomic, copy) void (^stepAside)(void);
+- (void)check:(id)sender;
+- (void)probe;
+- (void)updater:(id)updater didFindValidUpdate:(id)item;
+- (void)updater:(id)updater didFinishUpdateCycleForUpdateCheck:(NSInteger)kind error:(NSError *)error;
+- (BOOL)standardUserDriverShouldHandleShowingScheduledUpdate:(id)update andInImmediateFocus:(BOOL)focus;
+- (void)standardUserDriverWillHandleShowingUpdate:(BOOL)handles forUpdate:(id)update state:(id)state;
+@end
+extern void BPUpdatesItem(NSMenu *, id);
+extern BPUpdates *BPStartUpdates(NSBundle *, void (^)(void));
+
+// Stands in for Sparkle's controller and updater. Nothing here goes online.
+@interface FakeSparkle : NSObject
+@property(nonatomic, strong) NSMutableArray<NSString *> *log;
+@property(nonatomic) BOOL canCheckForUpdates, sessionInProgress;
+@end
+@implementation FakeSparkle
+- (id)updater { return self; }
+- (void)checkForUpdates:(id)sender { [self.log addObject:@"dialog"]; }
+- (void)checkForUpdateInformation { [self.log addObject:@"probe"]; }
+@end
+
+static void checkUpdatesItem(void) {
+    FakeSparkle *sparkle = [FakeSparkle new];
+    sparkle.log = [NSMutableArray array];
+    sparkle.canCheckForUpdates = YES;
+    BPPanelEvents *events = [BPPanelEvents new];
+    events.queue = [NSMutableArray array];
+    BPTestPanel *panel = [BPTestPanel new];
+    events.panel = (id)panel;
+    events.shown = YES;
+    BPUpdates *updates = [BPUpdates new];
+    updates.controller = sparkle;
+    updates.stepAside = ^{ [sparkle.log addObject:@"hide"]; [events resigned:nil]; };
+    NSMenu *bar = [NSMenu new], *menu = [[NSMenu alloc] initWithTitle:@"BloodPad"];
+    BPUpdatesItem(nil, updates);
+    BPUpdatesItem(bar, updates);
+    CHECK(bar.numberOfItems == 0);
+    [menu addItemWithTitle:@"Quit BloodPad" action:@selector(terminate:) keyEquivalent:@"q"];
+    [bar addItem:[NSMenuItem new]];
+    bar.itemArray[0].submenu = menu;
+    BPLanguages = @[@"en-US"];
+    BPSettingsItem(bar, events);
+    // Without Sparkle there is no dead menu item.
+    BPUpdatesItem(bar, nil);
+    CHECK(menu.numberOfItems == 3);
+    BPUpdatesItem(bar, updates);
+    NSMenuItem *item = menu.itemArray[1];
+    CHECK([item.title isEqual:@"Check for Updates…"] && item.target == updates && !item.keyEquivalent.length);
+    CHECK([menu.itemArray[0].title isEqual:@"Settings…"] && menu.itemArray[2].isSeparatorItem);
+    BPLanguages = @[@"de-DE"];
+    BPSettingsItem(bar, events);
+    BPUpdatesItem(bar, updates);
+    CHECK(menu.numberOfItems == 4 && menu.itemArray[1] == item);
+    CHECK([item.title isEqual:@"Nach Updates suchen…"]);
+    BPLanguages = nil;
+    // The panel is gone before the dialog opens.
+    [menu update];
+    CHECK(item.enabled);
+    [menu performActionForItemAtIndex:1];
+    CHECK(([sparkle.log isEqual:@[@"hide", @"dialog"]]));
+    CHECK(!events.shown && panel.hides == 1 && [events.queue isEqual:@[@2]]);
+    sparkle.canCheckForUpdates = NO;
+    [menu update];
+    CHECK(!item.enabled);
+
+    // A scheduled find covers nothing unless it takes the focus.
+    [sparkle.log removeAllObjects];
+    CHECK([updates standardUserDriverShouldHandleShowingScheduledUpdate:nil andInImmediateFocus:NO]);
+    [updates standardUserDriverWillHandleShowingUpdate:YES forUpdate:nil state:@{@"userInitiated":@NO}];
+    CHECK(sparkle.log.count == 0);
+    CHECK([updates standardUserDriverShouldHandleShowingScheduledUpdate:nil andInImmediateFocus:YES]);
+    [updates standardUserDriverWillHandleShowingUpdate:YES forUpdate:nil state:@{@"userInitiated":@NO}];
+    [updates standardUserDriverWillHandleShowingUpdate:YES forUpdate:nil state:@{@"userInitiated":@YES}];
+    CHECK(([sparkle.log isEqual:@[@"hide", @"hide"]]));
+
+    // The settings ask without a dialog and get exactly one answer.
+    [sparkle.log removeAllObjects];
+    NSError *none = [NSError errorWithDomain:@"SUSparkleErrorDomain" code:1001 userInfo:nil];
+    NSError *offline = [NSError errorWithDomain:@"SUSparkleErrorDomain" code:2001 userInfo:nil];
+    for (int round = 0; round < 3; round++) {
+        [updates probe];
+        CHECK(!bp_checked());
+        if (round == 0) [updates updater:nil didFindValidUpdate:@{@"displayVersionString":@"9.1.0"}];
+        [updates updater:nil didFinishUpdateCycleForUpdateCheck:0 error:nil];
+        CHECK(!bp_checked());
+        [updates updater:nil didFinishUpdateCycleForUpdateCheck:2 error:round == 0 ? nil : round == 1 ? none : offline];
+        BPData *answer = bp_checked();
+        CHECK(answer && !bp_checked());
+        CHECK([readText(answer, 0, 0) isEqual:round == 2 ? @"offline" : @"stable"]);
+        if (round == 0) CHECK([readText(answer, 0, 1) isEqual:@"9.1.0"]);
+        bp_release(answer);
+    }
+    CHECK(([sparkle.log isEqual:@[@"probe", @"probe", @"probe"]]));
+    // Sparkle ignores a probe while it is busy. Do not wait for an answer then.
+    sparkle.sessionInProgress = YES;
+    [updates probe];
+    BPData *busy = bp_checked();
+    CHECK(busy && sparkle.log.count == 3 && [readText(busy, 0, 0) isEqual:@"timeout"]);
+    bp_release(busy);
+    // No feed in this bundle, so nothing is loaded.
+    CHECK(!BPStartUpdates(NSBundle.mainBundle, nil));
+}
+
+// The Info.plist that bundle.sh writes, and the feed it points to.
+static void checkUpdateFiles(void) {
+    NSString *script = [NSString stringWithContentsOfFile:@"bundle.sh" encoding:NSUTF8StringEncoding error:NULL];
+    NSRange from = [script rangeOfString:@"<?xml"], to = [script rangeOfString:@"\nPLIST\n"];
+    CHECK(script && from.length && to.length && from.location < to.location);
+    NSString *text = [script substringWithRange:NSMakeRange(from.location, to.location - from.location)];
+    text = [text stringByReplacingOccurrencesOfString:@"$version" withString:@"7.8.9"];
+    CHECK([text rangeOfString:@"$"].location == NSNotFound);
+    NSDictionary *info = [NSPropertyListSerialization propertyListWithData:[text dataUsingEncoding:NSUTF8StringEncoding]
+        options:0 format:NULL error:NULL];
+    CHECK([info[@"SUFeedURL"] isEqual:@"https://enrzh.github.io/BloodPad/appcast.xml"]);
+    CHECK([info[@"SUEnableAutomaticChecks"] isEqual:@YES]);
+    CHECK([info[@"SUAllowsAutomaticUpdates"] isEqual:@NO] && [info[@"SUAutomaticallyUpdate"] isEqual:@NO]);
+    CHECK([[NSData alloc] initWithBase64EncodedString:info[@"SUPublicEDKey"] options:0].length == 32);
+    // Sparkle compares CFBundleVersion with sparkle:version.
+    CHECK([info[@"CFBundleVersion"] isEqual:@"7.8.9"] && [info[@"CFBundleShortVersionString"] isEqual:@"7.8.9"]);
+
+    NSData *data = [NSData dataWithContentsOfFile:@"docs/appcast.xml"];
+    NSXMLDocument *feed = data ? [[NSXMLDocument alloc] initWithData:data options:0 error:NULL] : nil;
+    CHECK(feed && [feed.rootElement.name isEqual:@"rss"]);
+    NSArray<NSXMLElement *> *items = (id)[feed nodesForXPath:@"/rss/channel/item" error:NULL];
+    CHECK(items.count > 0);
+    for (NSXMLElement *item in items) {
+        CHECK([item elementsForName:@"enclosure"].count == 1);
+        NSXMLElement *file = [item elementsForName:@"enclosure"][0];
+        NSString *version = [file attributeForName:@"sparkle:version"].stringValue;
+        CHECK(version.length && [[file attributeForName:@"sparkle:shortVersionString"].stringValue isEqual:version]);
+        NSString *url = [NSString stringWithFormat:
+            @"https://github.com/enrzh/BloodPad/releases/download/v%@/BloodPad-%@-macOS.dmg", version, version];
+        CHECK([[file attributeForName:@"url"].stringValue isEqual:url]);
+        CHECK([file attributeForName:@"length"].stringValue.longLongValue > 0);
+        CHECK([[file attributeForName:@"type"].stringValue isEqual:@"application/octet-stream"]);
+        NSString *signature = [file attributeForName:@"sparkle:edSignature"].stringValue;
+        CHECK(signature && [[NSData alloc] initWithBase64EncodedString:signature options:0].length == 64);
+    }
+}
+
 int main(void) {
     @autoreleasepool {
         checkSymbols();
@@ -510,6 +653,8 @@ int main(void) {
         checkHiddenPanel();
         checkReopenWakes();
         checkSettingsItem();
+        checkUpdatesItem();
+        checkUpdateFiles();
         NSFileManager *fm = NSFileManager.defaultManager;
         NSString *root = [[fm.currentDirectoryPath stringByAppendingPathComponent:@".blood/build"] stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         CHECK([fm createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:NULL]);
