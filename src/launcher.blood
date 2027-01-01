@@ -29,6 +29,8 @@ pub enum Action {
     Quit
 }
 
+pub struct TitleKeys { title: str, keys: str }
+
 pub struct Launcher {
     // Set from the system at the start and on every opening. Without it texts stay as written, in German.
     english: bool = false
@@ -36,6 +38,8 @@ pub struct Launcher {
     palette: std.Vec<u8>
     groups: std.Vec<Folder>
     before_groups: std.Vec<Folder>
+    // Search keys of the folder titles, see index_titles.
+    titles: std.Vec<TitleKeys>
     before_folder: str = ""
     folder: str = ""
     // While the title is edited, `name` holds the draft. The folder keeps its old title until then.
@@ -112,7 +116,23 @@ pub struct Launcher {
 }
 
 pub fn launcher() -> Launcher {
-    Launcher { badges: std.Vec.new<ui.ImageId>(), extensions: std.Vec.new<ExtraRecord>(), palette: std.Vec.new<u8>(), groups: std.Vec.new<Folder>(), before_groups: std.Vec.new<Folder>(), order: std.Vec.new<str>(), before_order: std.Vec.new<str>(), symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<Icon>(), flow: flow() }
+    Launcher { badges: std.Vec.new<ui.ImageId>(), extensions: std.Vec.new<ExtraRecord>(), palette: std.Vec.new<u8>(), groups: std.Vec.new<Folder>(), before_groups: std.Vec.new<Folder>(), titles: std.Vec.new<TitleKeys>(), order: std.Vec.new<str>(), before_order: std.Vec.new<str>(), symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<Icon>(), flow: flow() }
+}
+
+// The grid, or what a query finds: apps, including those in folders, and then folders by title.
+priv fn results(s: Launcher, hidden: [str]) -> std.Vec<App> {
+    if s.query.len == 0 { return search(ordered_apps(s), hidden, "") }
+    let rows = search(s.apps, hidden, s.query)
+    let tiles = std.Vec.new<App>()
+    for group in s.groups {
+        if members(s, group.key).is_empty() { continue }
+        let tile = app("", "", group.title)
+        tile.key = group.key.clone()
+        for known in s.titles { if known.title == group.title { tile.keys = known.keys.clone(); break } }
+        tiles.push(move tile)
+    }
+    for row in search(tiles, hidden, s.query) { rows.push(row.clone()) }
+    rows
 }
 
 pub fn refilter(mut s: Launcher) {
@@ -122,15 +142,14 @@ pub fn refilter(mut s: Launcher) {
     if s.page == 2 { s.hits = s.hidden.clone() }
     else if s.folder.len > 0 {
         s.hits = members(s, s.folder)
-        s.flow.under = search(ordered_apps(s), hidden, "")
+        s.flow.under = results(s, hidden)
         if s.hits.is_empty() {
             s.folder = ""
             cancel_name(mut s)
-            s.hits = search(ordered_apps(s), hidden, s.query)
+            s.hits = results(s, hidden)
         }
     }
-    else if !s.order.is_empty() && s.query.len == 0 { s.hits = search(ordered_apps(s), hidden, s.query) }
-    else { s.hits = search(s.apps, hidden, s.query) }
+    else { s.hits = results(s, hidden) }
     reset_motion(mut s)
     s.first = 0
     s.selected = 0

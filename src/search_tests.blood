@@ -1,0 +1,149 @@
+namespace bloodpad
+
+priv fn named(id: str, path: str, name: str) -> App needs { MacApps } {
+    let row = app(id, path, name)
+    row.keys = search_keys(name)
+    row
+}
+
+priv fn finds(rows: [App], query: str, id: str) -> bool {
+    let none = std.Vec.new<str>()
+    for row in search(rows, none, query) { if row.bundle_id == id { return true } }
+    false
+}
+
+test "a Chinese app is found by its name, its bundle name, Pinyin and initials" {
+    provide { MacApps } {
+        let rows = catalog([named("chat", "/Applications/WeChat.app", "微信"), named("music", "/QQMusic.app", "QQ音乐"),
+            named("mail", "/Mail.app", "Mail"), named("umlaut", "/Uebersicht.app", "Übersicht")])
+        for query in ["微信", "信", "微 信", "wechat", "WeChat", "weixin", "WeiXin", "wei xin", "wei'xin", "wēixìn", "weix", "wx", "xin"] {
+            assert finds(rows, query, "chat") && !finds(rows, query, "mail") && !finds(rows, query, "umlaut")
+        }
+        for query in ["qq音乐", "qqyinyue", "yinyue", "yin yue", "qqyy", "qqmusic"] { assert finds(rows, query, "music") && !finds(rows, query, "chat") }
+        for query in ["übersicht", "ubersicht", "UEBER", "sicht"] { assert finds(rows, query, "umlaut") && !finds(rows, query, "chat") }
+        // Pinyin counts from the beginning of a syllable, and separators alone find nothing by it.
+        assert !finds(rows, "eixin", "chat") && !finds(rows, "'", "chat") && !finds(rows, " ", "chat") && !finds(rows, "weixinx", "chat")
+        let none = std.Vec.new<str>()
+        assert search(rows, none, "").len() == 4
+        assert search_keys("").len == 0 && search_keys("Mail").len == 0
+    }
+}
+
+test "a Chinese name inside the bundle counts while another one is shown" {
+    provide { MacApps } {
+        let chat = app("chat", "/WeChat.app", "WeChat")
+        chat.keys = search_keys("微信")
+        let rows = [chat.clone(), named("b", "/B.app", "Weixin Tool"), named("c", "/C.app", "My Weixin")]
+        for query in ["微信", "wechat", "weixin", "wei xin", "wx"] { assert finds(rows, query, "chat") }
+        // Written names keep their place before Pinyin.
+        let none = std.Vec.new<str>()
+        let hits = search(rows, none, "weixin")
+        assert hits.len() == 3 && hits[0].bundle_id == "b" && hits[1].bundle_id == "c" && hits[2].bundle_id == "chat"
+        let hidden = std.Vec.new<str>()
+        hide(mut hidden, chat.key)
+        assert search(rows, hidden, "wx").is_empty()
+    }
+}
+
+test "folders are found by title and Pinyin after apps, and lead back to the results" {
+    provide { MacApps } {
+        let s = launcher()
+        s.loading = false
+        s.apps = catalog([app("a", "/A.app", "Alpha"), app("b", "/B.app", "Beta"), app("c", "/C.app", "Musik")])
+        let keys = std.Vec.new<str>()
+        keys.push("id:a")
+        keys.push("id:b")
+        s.groups.push(Folder { key: "folder:x", title: "音乐 Musik Büro", members: move keys })
+        s.order.push("folder:x")
+        s.order.push("id:c")
+        index_titles(mut s)
+        for query in ["音乐", "yinyue", "yin yue", "yy", "buro", "Büro"] {
+            s.query = query.clone()
+            refilter(mut s)
+            assert s.hits.len() == 1 && s.hits[0].key == "folder:x"
+        }
+        s.query = "musik"
+        refilter(mut s)
+        assert s.hits.len() == 2 && s.hits[0].key == "id:c" && s.hits[1].key == "folder:x"
+        s.selected = 1
+        activate_tile(mut s)
+        assert s.folder == "folder:x" && s.hits.len() == 2 && !s.request && s.flow.under.len() == 2
+        rename_folder(mut s, "微信")
+        index_titles(mut s)
+        leave_folder(mut s)
+        assert s.query == "musik" && s.hits.len() == 1 && s.hits[0].key == "id:c"
+        s.query = "weixin"
+        refilter(mut s)
+        assert s.hits.len() == 1 && s.hits[0].key == "folder:x"
+        // A folder without a visible app has no tile.
+        s.hidden.push(s.apps[0].clone())
+        s.hidden.push(s.apps[1].clone())
+        refilter(mut s)
+        assert s.hits.is_empty()
+    }
+}
+
+test "a folder renamed during a search stays in the results after closing" {
+    provide { MacApps } {
+        let s = launcher()
+        s.loading = false
+        s.apps = catalog([app("a", "/A.app", "Alpha"), app("b", "/B.app", "Beta"), app("wxa", "/Wxa.app", "Wxa"), app("wxb", "/Wxb.app", "Wxb")])
+        let keys = std.Vec.new<str>()
+        keys.push("id:a")
+        keys.push("id:b")
+        s.groups.push(Folder { key: "folder:x", title: "WX", members: move keys })
+        s.order.push("folder:x")
+        index_titles(mut s)
+        for only in [false, true] {
+            if only { s.apps = catalog([app("a", "/A.app", "Alpha"), app("b", "/B.app", "Beta")]) }
+            s.groups[0].title = "WX"
+            index_titles(mut s)
+            s.query = "wx"
+            refilter(mut s)
+            let count: u64 = if only { 1 } else { 3 }
+            assert s.hits.len() == count
+            select_key(mut s, "folder:x")
+            activate_tile(mut s)
+            begin_name(mut s)
+            s.name.set("微信")
+            // Closing takes over the draft in the same step, before the keys are current.
+            leave_folder(mut s)
+            index_titles(mut s)
+            assert s.folder == "" && s.groups[0].title == "微信" && s.query == "wx"
+            assert s.hits.len() == count && s.hits[s.selected].key == "folder:x"
+            s.editing_order = false
+        }
+        // Without a new title nothing moves.
+        s.dirty = false
+        index_titles(mut s)
+        assert !s.dirty
+        // A failed save brings the old title back, and the results follow.
+        s.query = "weixin"
+        refilter(mut s)
+        assert s.hits.len() == 1
+        s.groups[0].title = "WX"
+        index_titles(mut s)
+        assert s.hits.is_empty() && s.selected == 0
+    }
+}
+
+test "search p95 on 500 entries with Pinyin keys" {
+    provide { MacApps } {
+        let rows = std.Vec.new<App>()
+        let none = std.Vec.new<str>()
+        for i in 0..500u64 {
+            let name: str = "网易云音乐"
+            name.push_char(std.text.Char(0x4e00u32 + i.to_u32()))
+            rows.push(named(name, std.text.concat("/", name), name))
+        }
+        let samples = std.Vec.new<u64>()
+        for i in 0..100u64 {
+            let start = MacApps.ticks()
+            let hits = search(rows, none, if i % 2 == 0 { "wang yi" } else { "zzz" })
+            samples.push(MacApps.ticks() - start)
+            assert hits.len() == (if i % 2 == 0 { 500u64 } else { 0u64 })
+        }
+        samples.sort()
+        assert samples[94] < 50000000u64
+    }
+}

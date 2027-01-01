@@ -8,6 +8,7 @@
 
 // Internal injection point. Never send a launch request to the real workspace.
 extern NSString *BPDisplayName(NSURL *, NSDictionary *, NSArray *, NSString *);
+extern NSString *BPSearchKeys(NSArray<NSString *> *);
 extern int32_t BPStart(NSString *, id);
 extern int32_t BPRequest(NSString *, id, BPCompletion, void *);
 
@@ -313,6 +314,61 @@ static void checkReopenAcrossFocusLoss(void) {
     }
 }
 
+static NSArray<NSString *> *keysOf(NSString *name) {
+    return [BPSearchKeys(@[name]) componentsSeparatedByString:@"\n"];
+}
+
+static void checkSearchKeys(NSString *root) {
+    NSDictionary<NSString *, NSArray *> *expected = @{
+        @"微信": @[@"微信", @"weixin", @"wx", @"xin"],
+        @"QQ音乐": @[@"qqyinyue", @"qqyy", @"yinyue", @"yy"],
+        @"网易云音乐": @[@"wangyiyunyinyue", @"wyyyy"],
+        @"招商银行": @[@"zhaoshangyinhang", @"zsyh", @"yinhang"],
+        @"重庆": @[@"chongqing", @"cq"],
+        @"地图": @[@"ditu", @"dt"],
+        @"旅行": @[@"lvxing", @"luxing", @"lx"],
+        @"支付宝 Pro": @[@"支付宝Pro", @"zhifubaopro", @"zfbpro", @"pro"],
+        @"ミュージック": @[@"myujikku"],
+        @"카카오톡": @[@"kakaotog"],
+    };
+    for (NSString *name in expected) for (NSString *key in expected[name])
+        if (![keysOf(name) containsObject:key]) {
+            fprintf(stderr, "%s lacks %s: %s\n", name.UTF8String, key.UTF8String, BPSearchKeys(@[name]).UTF8String);
+            exit(1);
+        }
+    // Nothing for other names, and no harm from odd ones.
+    for (NSString *name in @[@"", @" ", @"WeChat", @"Über", @"Café", @"Яндекс", @"🎵"]) CHECK(!BPSearchKeys(@[name]).length);
+    CHECK([BPSearchKeys(@[@"𠮷"]) hasPrefix:@"\n𠮷"]);
+    unichar lone[] = {0xd842, 0x5fae};
+    CHECK([keysOf([NSString stringWithCharacters:lone + 1 length:1]) containsObject:@"wei"]);
+    (void)BPSearchKeys(@[[NSString stringWithCharacters:lone length:2]]);
+    NSString *endless = [@"" stringByPaddingToLength:5000 withString:@"微信" startingAtIndex:0];
+    CHECK(BPSearchKeys(@[endless]).length < 20000);
+    CHECK(!bp_keys(NULL, 0, NULL, 0) && !bp_keys((const uint8_t *)"\xff\xfe", 2, NULL, 0) && !bp_keys(PATH(@"Mail"), NULL, 0));
+    uint8_t guard = 99;
+    CHECK(bp_keys(PATH(@"微信"), &guard, 1) > 1 && guard == 99);
+
+    // The Chinese name counts in every interface language, in each spelling of its folder.
+    for (NSString *loc in @[@"zh-Hans", @"zh_CN", @"zh-Hant", @"zh_TW", @"zh"]) {
+        NSString *folder = [root stringByAppendingPathComponent:[@"Chinese-" stringByAppendingString:loc]];
+        NSString *app = fixture(folder, @"WeChat.app", @{@"CFBundleIdentifier":@"fixture.chat", @"CFBundleName":@"WeChat",
+            @"CFBundleDevelopmentRegion":@"en"});
+        for (NSString *part in @[@"en", loc]) {
+            NSString *dir = [app stringByAppendingFormat:@"/Contents/Resources/%@.lproj", part];
+            CHECK([NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL]);
+            CHECK([@{@"CFBundleDisplayName":[part isEqual:@"en"] ? @"WeChat" : @"微信"}
+                writeToFile:[dir stringByAppendingPathComponent:@"InfoPlist.strings"] atomically:YES]);
+        }
+        NSURL *url = [NSURL fileURLWithPath:app isDirectory:YES];
+        CHECK([BPDisplayName(url, @{@"CFBundleName":@"WeChat"}, @[@"de-DE"], nil) isEqual:@"WeChat"]);
+        BPData *scan = bp_scan(PATH(folder));
+        CHECK(scan && bp_count(scan) == 1 && [readText(scan, 0, BP_ENGLISH) isEqual:@"WeChat"]);
+        NSArray *keys = [readText(scan, 0, BP_KEYS) componentsSeparatedByString:@"\n"];
+        for (NSString *key in @[@"微信", @"weixin", @"wx"]) CHECK([keys containsObject:key]);
+        bp_release(scan);
+    }
+}
+
 extern uint64_t BPParseCount(void);
 extern uint64_t BPParsedApps(void);
 static uint64_t scanned(NSString *root, uint64_t rows) {
@@ -585,6 +641,7 @@ int main(void) {
         CHECK(result && bp_count(result) == 3);
         bp_release(result);
         checkIndexRefresh(root);
+        checkSearchKeys(root);
         checkTileSizes(app);
         uint8_t pixels[128*128*4] = {0};
         CHECK(!bp_pixels(PATH(app), pixels, sizeof pixels - 1));

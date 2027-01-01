@@ -39,6 +39,7 @@ pub extern service MacApps {
     fn scan(root: [u8]) -> Option<std.ffi.Ptr<()>> = "bp_scan"
     fn count(data: std.ffi.Ptr<()>) -> u64 = "bp_count"
     fn read(data: std.ffi.Ptr<()>, index: u64, field: u32, mut out: [u8]) -> u64 = "bp_read"
+    fn keys(name: [u8], mut out: [u8]) -> u64 = "bp_keys"
     fn release(data: std.ffi.Ptr<()>) = "bp_release"
 }
 
@@ -50,6 +51,43 @@ pub fn field_text(data: std.ffi.Ptr<()>, index: u64, field: u32) -> str needs { 
         let got = MacApps.read(data, index, field, mut buf)
         std.text.from_utf8_lossy(buf[0..got])
     }
+}
+
+/// Keys for App.keys, so that a Chinese name is also found by its Pinyin.
+pub fn search_keys(name: str) -> str needs { MacApps } {
+    provide { std.mem.Arena } {
+        let empty: [u8] = std.slice.new<u8>(0, 0)
+        let n = MacApps.keys(std.bytes.of_str(name), mut empty)
+        let buf: [u8] = std.slice.new<u8>(n, 0)
+        let got = MacApps.keys(std.bytes.of_str(name), mut buf)
+        fold_name(std.text.from_utf8_lossy(buf[0..got]))
+    }
+}
+
+/// Keeps the keys of the folder titles current, and with them the results of a running search.
+/// Cheap while no title changes. Call it after every event that can rename a folder.
+pub fn index_titles(mut s: Launcher) needs { MacApps } {
+    let current = s.titles.len() == s.groups.len()
+    if current {
+        for i in 0..s.groups.len() { if s.titles[i].title != s.groups[i].title { current = false; break } }
+    }
+    if current { return }
+    let titles = std.Vec.new<TitleKeys>()
+    // A folder closed right after its new title was filtered with the old keys.
+    let renamed: str = ""
+    if s.titles.len() == s.groups.len() {
+        for i in 0..s.groups.len() { if s.titles[i].title != s.groups[i].title { renamed = s.groups[i].key.clone() } }
+    }
+    for group in s.groups { titles.push(TitleKeys { title: group.title.clone(), keys: search_keys(group.title) }) }
+    s.titles = move titles
+    // An open folder shows its apps, and the hidden apps are no search. Both filter again when they close.
+    if s.query.len == 0 || s.folder.len > 0 || s.page == 2 { return }
+    let key: str = if s.selected < s.hits.len() { s.hits[s.selected].key.clone() } else { "" }
+    for row in s.hits { if row.key == renamed { renamed = ""; break } }
+    refilter(mut s)
+    select_key(mut s, key)
+    // Back in the results, the folder is selected like after any closing.
+    if renamed.len > 0 { select_key(mut s, renamed) }
 }
 
 /// Append one root to a staging vector. Publish catalog(staging) only after success.
@@ -64,6 +102,7 @@ pub fn append_snapshot(snapshot: Option<std.ffi.Ptr<()>>, mut staging: std.Vec<A
     for i in 0..count {
         let row = app(field_text(data, i, 0), field_text(data, i, 1), field_text(data, i, 2))
         row.english = fold_name(field_text(data, i, 4))
+        row.keys = fold_name(field_text(data, i, 6))
         staging.push(move row)
     }
     MacApps.release(data)
