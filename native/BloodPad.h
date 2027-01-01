@@ -19,7 +19,7 @@ uint64_t bp_read(const BPData *scan, uint64_t index, uint32_t field,
                  uint8_t *out, size_t capacity);
 
 // Main thread. PNG is read as row 0, field BP_PNG of its own snapshot.
-enum { BP_PNG = 3, BP_ENGLISH = 4 };
+enum { BP_PNG = 3, BP_ENGLISH = 4, BP_STAMP = 5 };
 BPData *bp_icon(const uint8_t *path, size_t length);
 void bp_release(BPData *data);
 
@@ -32,10 +32,17 @@ int32_t bp_open(const uint8_t *path, size_t length, BPCompletion done, void *con
 BPData *bp_begin(const uint8_t *root, size_t length);
 int32_t bp_ready(const BPData *task);
 BPData *bp_result(const BPData *task);
+// Fingerprint of a snapshot, independent of row order. Equal means unchanged, 0 only for NULL.
+// Scans parse only new or changed bundles and can run in the background on every opening.
+uint64_t bp_digest(const BPData *scan);
+// The next scans read every bundle again.
+void bp_forget(void);
 // Main thread, 64 x 64 straight-alpha RGBA8 system symbol.
 int32_t bp_symbol(uint32_t index, uint8_t *out, size_t capacity);
 // Main thread, 128 x 128 straight-alpha sRGB RGBA8 app icon.
 int32_t bp_pixels(const uint8_t *path, size_t length, uint8_t *out, size_t capacity);
+// Same picture in side x side pixels, 16 to 512. Ask for the size that is drawn.
+int32_t bp_tile(const uint8_t *path, size_t length, uint32_t side, uint8_t *out, size_t capacity);
 // Main thread single-flight adapter to bp_open. State 0 pending, 1 OK, -1 failed.
 int32_t bp_launch(const uint8_t *path, size_t length);
 int32_t bp_launch_state(void);
@@ -57,6 +64,11 @@ int32_t bp_menu(int32_t can_hide);
 int32_t bp_front(void);
 void bp_panel(int32_t state);
 int32_t bp_event(void);
+// Main thread. Opacity of the panel from 0 to 1. Below 0.05 clicks pass through.
+void bp_fade(float alpha);
+// Main thread. 0 releases the full-screen drawables of the hidden panel and unused heap
+// pages, 1 restores the drawable size. Call 1 before the next frame.
+void bp_surfaces(int32_t shown);
 int32_t bp_previous(void);
 int32_t bp_active(void);
 void bp_colors(uint8_t *, size_t);

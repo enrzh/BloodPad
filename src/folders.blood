@@ -50,17 +50,23 @@ pub fn select_key(mut s: Launcher, key: str) {
 pub fn leave_folder(mut s: Launcher) {
     if s.folder.len == 0 { return }
     let key = s.folder.clone()
+    // The sheet shrinks back into its tile with the last seen contents.
+    let sheet = s.hits.clone()
+    let first = s.first
+    s.flow.title = folder_title(s)
     s.folder = ""
     s.naming = false
     refilter(mut s)
+    s.flow.sheet = move sheet
+    s.flow.sheet_first = first
     select_key(mut s, key)
 }
 
 pub fn activate_tile(mut s: Launcher) {
     if s.selected >= s.hits.len() || s.page != 0 { return }
     if s.hits[s.selected].key.starts_with("folder:") {
-        s.folder = s.hits[s.selected].key.clone()
-        refilter(mut s)
+        let key = s.hits[s.selected].key.clone()
+        enter_folder(mut s, key)
     } else { s.request = true }
 }
 
@@ -90,7 +96,7 @@ pub fn rename_folder(mut s: Launcher, value: str) {
 
 pub fn group_drop(mut s: Launcher) {
     let source = s.hits[s.drag.source].key.clone()
-    let target = s.hits[s.drag.target].key.clone()
+    let target = s.hits[if s.drag.active { s.drag.mate } else { s.drag.target }].key.clone()
     remember_order(mut s)
     reveal(mut s.order, source)
     let key = target.clone()

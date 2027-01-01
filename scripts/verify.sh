@@ -6,7 +6,7 @@
 #   BLOOD_PKG_CACHE  the packages pinned in package.lock (default ~/.cache/blood/v1/pkgs)
 #   VERIFY_TMP       an existing folder for temporary files (default /Volumes/Predator/Caches/tmp)
 # Starts neither BloodPad nor any installed app and uses no network. Everything it builds goes into a fresh folder
-# that is removed at the end; the tests themselves only write search.txt to the ignored .blood/build.
+# that is moved to the Trash at the end, and a failure to do so fails the run; the tests themselves only write search.txt to the ignored .blood/build.
 set -uo pipefail
 
 die() { echo "verify: FAIL $*" >&2; exit 2; }
@@ -19,10 +19,22 @@ found=$("$blood" --version 2>/dev/null) || die "no working Blood compiler at $bl
 [[ $found == "blood $version "* ]] || die "needs Blood $version, $blood is: $found"
 export BLOOD_PKG_CACHE=${BLOOD_PKG_CACHE:-$HOME/.cache/blood/v1/pkgs}
 [[ -d $BLOOD_PKG_CACHE ]] || die "no package cache at $BLOOD_PKG_CACHE"
+trash=/usr/bin/trash
+[[ -x $trash ]] || die "no $trash to clean up with"
 base=${VERIFY_TMP:-/Volumes/Predator/Caches/tmp}
 [[ -d $base ]] || die "no folder $base for temporary files"
 tmp=$(mktemp -d "$base/bloodpad-verify.XXXXXX") || die "can't create a folder in $base"
-trap 'rm -rf "$tmp"' EXIT
+home=$HOME
+cleanup() { # keeps the exit code of the checks, but never ends with 0 while the folder is still there
+  local code=$?
+  trap - EXIT
+  if ! HOME=$home "$trash" -s "$tmp" || [[ -e $tmp ]]; then
+    echo "verify: FAIL can't move $tmp to the Trash" >&2
+    ((code)) || code=2
+  fi
+  exit "$code"
+}
+trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
@@ -61,7 +73,7 @@ app_build() {
 }
 
 echo "verify: $(git rev-parse --short HEAD)$([[ -z $(git status --porcelain) ]] || echo ' with uncommitted changes'), $found"
-step "native tests build" xcrun clang -fobjc-arc -framework AppKit -framework Foundation \
+step "native tests build" xcrun clang -fobjc-arc -framework AppKit -framework Foundation -framework QuartzCore \
   native/BloodPad.m native/tests.m -o "$tmp/native-tests" && step "native tests" native_tests
 step "blood check" "$blood" check --offline
 step "blood test" unit_tests && echo "verify: $(grep '^ok listed=' "$log")"

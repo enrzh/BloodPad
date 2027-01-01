@@ -97,13 +97,14 @@ pub struct Launcher {
     slide: i32 = 0
     slide_start: u64 = 0
     shift: f32 = 0.0
-    paths: std.Vec<str>
-    icons: std.Vec<ui.ImageId>
+    flow: Flow
+    icons: std.Vec<Icon>
+    digest: u64 = 0
     dirty: bool = true
 }
 
 pub fn launcher() -> Launcher {
-    Launcher { badges: std.Vec.new<ui.ImageId>(), extensions: std.Vec.new<ExtraRecord>(), palette: std.Vec.new<u8>(), groups: std.Vec.new<Folder>(), before_groups: std.Vec.new<Folder>(), order: std.Vec.new<str>(), before_order: std.Vec.new<str>(), symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
+    Launcher { badges: std.Vec.new<ui.ImageId>(), extensions: std.Vec.new<ExtraRecord>(), palette: std.Vec.new<u8>(), groups: std.Vec.new<Folder>(), before_groups: std.Vec.new<Folder>(), order: std.Vec.new<str>(), before_order: std.Vec.new<str>(), symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<Icon>(), flow: flow() }
 }
 
 pub fn refilter(mut s: Launcher) {
@@ -113,6 +114,7 @@ pub fn refilter(mut s: Launcher) {
     if s.page == 2 { s.hits = s.hidden.clone() }
     else if s.folder.len > 0 {
         s.hits = members(s, s.folder)
+        s.flow.under = search(ordered_apps(s), hidden, "")
         if s.hits.is_empty() {
             s.folder = ""
             s.naming = false
@@ -174,11 +176,16 @@ pub fn reset_motion(mut s: Launcher) {
     s.slide = 0
     s.slide_start = 0
     s.shift = 0.0
+    s.flow.pan = 0.0
+    s.flow.speed = 0.0
+    s.flow.held = false
+    s.flow.turned = 0
 }
 
 priv fn move_to(mut s: Launcher, start: u64) {
     s.slide = if start > s.first { 1 } else { -1 }
     s.slide_start = 0
+    travel(mut s, (start / s.lines).to_i32() - (s.first / s.lines).to_i32())
     s.first = start
     s.dirty = true
 }
@@ -191,7 +198,8 @@ pub fn turn(mut s: Launcher, number: u64) {
     move_to(mut s, start)
 }
 
-// Start after icon upload. Ease the incoming page to rest in 140 ms.
+// The input guard of a page change: clicks wait until the new page has arrived.
+// The picture itself travels in step_flow and can take a little longer.
 pub fn step_slide(mut s: Launcher, now: u64, reduced: bool) {
     if reduced || s.page != 0 || s.slide == 0 {
         s.slide = 0
@@ -289,16 +297,21 @@ impl ui.App<Action> for Launcher {
         let bg = v.style(ui.Style { bg: .Some(if s.glass { ui.Color.srgb(18, 19, 24, 0.34) } else { ui.Color.srgb(27, 35, 65, 1.0) }) })
         let w = v.width()
         let h = v.height()
+        // Opening comes towards its place from the front, closing leaves the same way.
+        let near: f32 = 1.0 + 0.14 * (1.0 - ease(s.flow.open))
+        let veil: f32 = 1.0 - 0.78 * ease(s.flow.zoom)
+        let front = v.style(ui.Style { scale: near, opacity: veil })
         // The image and content share the same full-window rectangle.
         v.stack("pad", ui.Box { h: .Fill, style: bg }) { mut v =>
             if !s.glass { v.image("sky", ui.Size.new(w, h), s.wallpaper) }
-            v.col("content", ui.Box { h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
+            v.col("content", ui.Box { h: .Fixed(h), align: .Center, justify: .Center, style: front }) { mut v =>
                 if s.page == 2 {
                     let behind = s.clone()
                     switch_page(mut behind, 1)
                     desktop(behind, mut v, hint)
                 } else { desktop(s, mut v, hint) }
             }
+            if s.page != 2 && !s.flow.sheet.is_empty() || s.folder.len > 0 && s.page != 2 { folder_sheet(s, mut v, hint, near) }
             if s.page != 0 && s.page != 4 {
                 let shade = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.42)), fade_enter: true })
                 v.col("overlay", ui.Box { h: .Fixed(h), w: .Fixed(w), align: .Center, justify: .Center, style: shade }) { mut v =>

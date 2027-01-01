@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import "BloodPad.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -243,6 +244,145 @@ static void checkReopenAcrossFocusLoss(void) {
     }
 }
 
+extern uint64_t BPParseCount(void);
+extern uint64_t BPParsedApps(void);
+static uint64_t scanned(NSString *root, uint64_t rows) {
+    BPData *scan = bp_scan(PATH(root));
+    CHECK(scan && bp_count(scan) == rows);
+    uint64_t digest = bp_digest(scan);
+    CHECK(digest);
+    bp_release(scan);
+    return digest;
+}
+
+// A second scan reads no bundle again, and every kind of change is still found.
+static void checkIndexRefresh(NSString *root) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *folder = [root stringByAppendingPathComponent:@"Index"];
+    NSString *one = fixture(folder, @"One.app", @{@"CFBundleIdentifier":@"index.one"});
+    fixture(folder, @"Two.app", @{@"CFBundleIdentifier":@"index.two"});
+    fixture(folder, @"Sub/Three.app", @{@"CFBundleIdentifier":@"index.three"});
+    bp_forget();
+    CHECK(BPParsedApps() == 0);
+    uint64_t start = BPParseCount(), first = scanned(folder, 3);
+    CHECK(BPParseCount() == start + 3 && BPParsedApps() == 3);
+    CHECK(scanned(folder, 3) == first && BPParseCount() == start + 3);
+
+    // An updated bundle is read again, alone.
+    fixture(folder, @"One.app", @{@"CFBundleIdentifier":@"index.one", @"CFBundleName":@"Neuer Name"});
+    uint64_t renamed = scanned(folder, 3);
+    CHECK(renamed != first && BPParseCount() == start + 4);
+    BPData *scan = bp_scan(PATH(folder));
+    BOOL found = NO;
+    for (uint64_t i = 0; i < 3; i++) found |= [readText(scan, i, BP_NAME) isEqual:@"Neuer Name"];
+    bp_release(scan);
+    CHECK(found && BPParseCount() == start + 4);
+
+    // New, then gone. The cache shrinks with the folder.
+    NSString *four = fixture(folder, @"Four.app", @{});
+    CHECK(scanned(folder, 4) != renamed && BPParseCount() == start + 5 && BPParsedApps() == 4);
+    CHECK([fm removeItemAtPath:four error:NULL]);
+    CHECK(scanned(folder, 3) == renamed && BPParseCount() == start + 5 && BPParsedApps() == 3);
+
+    // Losing the execute permission changes no date of the bundle.
+    NSString *stub = [one stringByAppendingPathComponent:@"Contents/MacOS/stub"];
+    CHECK([fm setAttributes:@{NSFilePosixPermissions:@0644} ofItemAtPath:stub error:NULL]);
+    CHECK(scanned(folder, 2) != renamed && BPParsedApps() == 2);
+    CHECK([fm setAttributes:@{NSFilePosixPermissions:@0755} ofItemAtPath:stub error:NULL]);
+    CHECK(scanned(folder, 3) == renamed);
+
+    // A requested refresh reads everything.
+    uint64_t before = BPParseCount();
+    bp_forget();
+    CHECK(scanned(folder, 3) == renamed && BPParseCount() == before + 3);
+    CHECK([fm removeItemAtPath:folder error:NULL]);
+}
+
+static void checkDigest(void) {
+    CHECK(bp_digest(NULL) == 0);
+    BPData *ab = bp_records(), *ba = bp_records(), *none = bp_records(), *split = bp_records(), *twice = bp_records();
+    bp_add(ab, PATH(@"a"), PATH(@"/a"), PATH(@"A")); bp_add(ab, PATH(@"b"), PATH(@"/b"), PATH(@"B"));
+    bp_add(ba, PATH(@"b"), PATH(@"/b"), PATH(@"B")); bp_add(ba, PATH(@"a"), PATH(@"/a"), PATH(@"A"));
+    bp_add(split, PATH(@"a/"), PATH(@"a"), PATH(@"A")); bp_add(split, PATH(@"b"), PATH(@"/b"), PATH(@"B"));
+    for (int i = 0; i < 2; i++) bp_add(twice, PATH(@"a"), PATH(@"/a"), PATH(@"A"));
+    CHECK(bp_digest(none) && bp_digest(ab) == bp_digest(ba));
+    CHECK(bp_digest(ab) != bp_digest(none) && bp_digest(ab) != bp_digest(split) && bp_digest(twice) != bp_digest(none));
+    bp_release(ab); bp_release(ba); bp_release(none); bp_release(split); bp_release(twice);
+}
+
+static void checkTileSizes(NSString *app) {
+    static uint8_t pixels[512*512*4], same[128*128*4];
+    for (NSNumber *n in @[@16, @51, @128, @256, @512]) {
+        uint32_t side = n.unsignedIntValue;
+        size_t bytes = (size_t)side*side*4;
+        memset(pixels, 0xa5, sizeof pixels);
+        CHECK(!bp_tile(PATH(app), side, pixels, bytes - 1) && pixels[0] == 0xa5);
+        CHECK(bp_tile(PATH(app), side, pixels, bytes));
+        int visible = 0;
+        for (size_t i = 3; i < bytes; i += 4) visible |= pixels[i];
+        CHECK(visible);
+        // Nothing is written beyond the requested size.
+        for (size_t i = bytes; i < sizeof pixels; i++) CHECK(pixels[i] == 0xa5);
+        if (side == 128) CHECK(bp_pixels(PATH(app), same, sizeof same) && !memcmp(pixels, same, sizeof same));
+    }
+    CHECK(!bp_tile(PATH(app), 15, pixels, sizeof pixels) && !bp_tile(PATH(app), 513, pixels, sizeof pixels));
+    CHECK(!bp_tile(PATH(app), 0, pixels, sizeof pixels) && !bp_tile(NULL, 0, 64, pixels, sizeof pixels));
+}
+
+extern NSImage *BPDockIcon(uint32_t);
+static void checkDockIcon(void) {
+    for (uint32_t i = 0; i < 4; i++) {
+        NSImage *icon = BPDockIcon(i);
+        CHECK(icon.representations.count == 1);
+        CHECK(icon.representations[0].pixelsWide == 256 && icon.representations[0].pixelsHigh == 256);
+    }
+    CHECK(!BPDockIcon(4));
+}
+
+extern int BPSurfaces(NSView *, BOOL);
+extern void BPFade(NSWindow *, float);
+// An own layer and a window that is never ordered in.
+static void checkHiddenPanel(void) {
+    NSView *root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 300, 200)];
+    NSView *child = [[NSView alloc] initWithFrame:root.bounds];
+    CAMetalLayer *layer = [CAMetalLayer layer];
+    child.layer = layer;
+    child.wantsLayer = YES;
+    layer.frame = root.bounds;
+    layer.contentsScale = 2;
+    layer.drawableSize = CGSizeMake(600, 400);
+    [root addSubview:child];
+    CHECK(BPSurfaces(root, YES) == 0 && layer.drawableSize.width == 600);
+    CHECK(BPSurfaces(root, NO) == 1 && layer.drawableSize.width == 1 && layer.drawableSize.height == 1);
+    CHECK(BPSurfaces(root, NO) == 0);
+    CHECK(BPSurfaces(root, YES) == 1 && layer.drawableSize.width == 600 && layer.drawableSize.height == 400);
+    CHECK(BPSurfaces(nil, NO) == 0);
+    bp_surfaces(0); // No panel yet.
+    bp_fade(0.5f);
+
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100)
+        styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:YES];
+    window.releasedWhenClosed = NO;
+    BPFade(window, 0.5f);
+    CHECK(window.alphaValue > 0.49 && window.alphaValue < 0.51 && !window.ignoresMouseEvents);
+    BPFade(window, 0.04f);
+    CHECK(window.ignoresMouseEvents);
+    BPFade(window, -1);
+    CHECK(window.alphaValue == 0 && window.ignoresMouseEvents);
+    BPFade(window, 2);
+    CHECK(window.alphaValue == 1 && !window.ignoresMouseEvents && !window.visible);
+}
+
+// Opening again must end the wait of a sleeping event loop at once.
+static void checkReopenWakes(void) {
+    [NSApplication sharedApplication];
+    while ([NSApp nextEventMatchingMask:NSEventMaskApplicationDefined untilDate:nil inMode:NSDefaultRunLoopMode dequeue:YES]) {}
+    BPPanelEvents *events = [BPPanelEvents new];
+    events.queue = [NSMutableArray array];
+    [events reopen:nil reply:nil];
+    CHECK([NSApp nextEventMatchingMask:NSEventMaskApplicationDefined untilDate:nil inMode:NSDefaultRunLoopMode dequeue:YES]);
+}
+
 int main(void) {
     @autoreleasepool {
         checkSymbols();
@@ -250,6 +390,10 @@ int main(void) {
         checkMenu();
         checkCompositionEscape();
         checkReopenAcrossFocusLoss();
+        checkDigest();
+        checkDockIcon();
+        checkHiddenPanel();
+        checkReopenWakes();
         NSFileManager *fm = NSFileManager.defaultManager;
         NSString *root = [[fm.currentDirectoryPath stringByAppendingPathComponent:@".blood/build"] stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         CHECK([fm createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:NULL]);
@@ -324,6 +468,8 @@ int main(void) {
         bp_release(job);
         CHECK(result && bp_count(result) == 3);
         bp_release(result);
+        checkIndexRefresh(root);
+        checkTileSizes(app);
         uint8_t pixels[128*128*4] = {0};
         CHECK(!bp_pixels(PATH(app), pixels, sizeof pixels - 1));
         CHECK(bp_pixels(PATH(app), pixels, sizeof pixels));

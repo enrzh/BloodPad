@@ -16,6 +16,11 @@ pub struct GridDrag {
     armed: bool = false
     entered: u64 = 0
     locked: bool = false
+    // The open gap while dragging, when the pointer reached its cell, and the
+    // tile seen under it, which becomes the partner for a folder.
+    gap: u64 = 0
+    reached: u64 = 0
+    mate: u64 = 0
 }
 
 // Only the visible slots rotate. Hidden and temporarily absent keys keep their places.
@@ -91,7 +96,7 @@ priv fn can_drag(s: Launcher) -> bool {
 // cell is a target, including trailing empty cells on a sparse last page.
 priv fn grid_slot(s: Launcher, w: f32, h: f32, x: f32, y: f32, dropping: bool) -> u64 {
     let g = desktop_layout(s, w, h)
-    let dx = x - (w - g.span) * 0.5 - s.shift
+    let dx = x - (w - g.span) * 0.5 - s.flow.drawn * page_width(s, w)
     let dy = y - g.margin - g.band
     let n = s.hits.len()
     if n == 0 || dx < 0.0 || dx >= g.span || dy < 0.0 || dy >= g.row * s.lines.to_f32() { return n }
@@ -109,13 +114,22 @@ pub fn edge_tick(mut s: Launcher, now: u64) {
     if s.drag.active && s.drag.center && now >= s.drag.entered && now - s.drag.entered >= 450000000 {
         s.drag.armed = true
     }
+    // Neighbours make room once the pointer rests on a cell, not while it passes
+    // or aims at the middle of a tile.
+    if s.drag.active && !s.drag.center && s.drag.gap != s.drag.target && s.drag.target < s.hits.len() &&
+        now >= s.drag.reached && now - s.drag.reached >= 120000000 {
+        s.drag.gap = s.drag.target
+    }
     if !s.drag.active || s.drag.locked || s.drag.edge == 0 { return }
     if now < s.drag.since || now - s.drag.since < 400000000 { return }
     s.drag.locked = true
     let page = s.first / s.lines
     if s.drag.edge > 0 { turn(mut s, page + 1) }
     else if page > 0 { turn(mut s, page - 1) }
+    // The drag goes on without the click guard, the page still slides in.
+    let pan = s.flow.pan
     reset_motion(mut s)
+    s.flow.pan = pan
 }
 
 priv fn track_drag(mut s: Launcher, w: f32, h: f32, x: f32, y: f32, now: u64) {
@@ -131,6 +145,7 @@ priv fn track_drag(mut s: Launcher, w: f32, h: f32, x: f32, y: f32, now: u64) {
     s.drag.y = y
     let old = s.drag.target
     s.drag.target = grid_slot(s, w, h, x, y, true)
+    if old != s.drag.target { s.drag.reached = now }
     let edge: i32 = 0
     if x >= 0.0 && x < w && y >= 0.0 && y < h {
         if x < 36.0 { edge = -1 }
@@ -138,18 +153,20 @@ priv fn track_drag(mut s: Launcher, w: f32, h: f32, x: f32, y: f32, now: u64) {
     }
     let index = grid_slot(s, w, h, x, y, false)
     let center = false
-    if edge == 0 && s.folder.len == 0 && index < s.hits.len() && index != s.drag.source &&
+    let mate = slot_item(s, index)
+    if edge == 0 && s.folder.len == 0 && index < s.hits.len() && mate != s.drag.source &&
         !s.hits[s.drag.source].key.starts_with("folder:") {
         let g = desktop_layout(s, w, h)
         let dx = x - (w - g.span) * 0.5 - ((index % s.columns).to_f32() + 0.5) * g.pitch
         let dy = y - g.margin - g.band - ((index / s.columns - s.first).to_f32() + 0.5) * g.row + 11.5
         center = dx * dx + dy * dy <= g.icon * g.icon * 0.12
     }
-    if !center || !s.drag.center || old != index {
+    if !center || !s.drag.center || s.drag.mate != mate {
         s.drag.entered = now
         s.drag.armed = false
     }
     s.drag.center = center
+    s.drag.mate = mate
     if edge != s.drag.edge {
         s.drag.edge = edge
         s.drag.since = now
@@ -169,7 +186,7 @@ pub fn drag_event(mut s: Launcher, ev: ui.engine.HostEvent, w: f32, h: f32, now:
         s.drag.consume_up = false
         // Never route the other half of a suppressed click to the scene,
         // even when a frame is presented between down and up.
-        if s.page == 0 && (s.dirty || s.slide != 0) {
+        if s.page == 0 && (s.dirty || s.slide != 0 || tiles_moving(s)) {
             s.drag.consume_up = true
             return true
         }
@@ -178,7 +195,7 @@ pub fn drag_event(mut s: Launcher, ev: ui.engine.HostEvent, w: f32, h: f32, now:
         let y = ev.b.to_f32() / 16.0
         let i = grid_slot(s, w, h, x, y, false)
         if i >= s.hits.len() { return false }
-        s.drag = GridDrag { pressed: true, source: i, target: i, selection: s.selected, origin: s.first, x: x, y: y }
+        s.drag = GridDrag { pressed: true, source: i, target: i, gap: i, mate: i, selection: s.selected, origin: s.first, x: x, y: y }
         return true
     }
     if s.drag.pressed {

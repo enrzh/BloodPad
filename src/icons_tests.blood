@@ -1,0 +1,110 @@
+namespace bloodpad
+
+priv fn picture(path: str, side: u32, id: u32, used: u64) -> Icon {
+    Icon { path: path.clone(), side: side, image: ui.ImageId { raw: id }, used: used }
+}
+
+test "pictures have exactly the pixels they are drawn with" {
+    assert icon_side(128.0, 1.0) == 128 && icon_side(128.0, 2.0) == 256
+    assert icon_side(51.2, 1.0) == 52 && icon_side(51.2, 2.0) == 102
+    assert icon_side(1.0, 1.0) == 16 && icon_side(1024.0, 2.0) == 512 && icon_side(40.0, 0.0) == 40
+    assert icon_bytes(128) == 65536
+}
+
+test "the cache drops the least recently used picture and never a needed one" {
+    let icons = std.Vec.new<Icon>()
+    icons.push(picture("/A.app", 128, 1, 5))
+    icons.push(picture("/B.app", 128, 2, 1))
+    icons.push(picture("/C.app", 128, 3, 9))
+    icons.push(picture("/A.app", 52, 4, 2))
+    let keep = [Want { path: "/B.app", side: 128 }]
+    assert evict_icons(mut icons, keep, 1000000).is_empty() && icons.len() == 4
+    let gone = evict_icons(mut icons, keep, 2 * 65536)
+    assert gone.len() == 2 && gone[0].raw == 4 && gone[1].raw == 1
+    assert icons.len() == 2
+    // Over the budget only with what is on screen.
+    let rest = evict_icons(mut icons, keep, 0)
+    assert rest.len() == 1 && rest[0].raw == 3 && icons.len() == 1 && icons[0].path == "/B.app"
+}
+
+test "a failed picture occupies a place but no image to release" {
+    let icons = std.Vec.new<Icon>()
+    icons.push(picture("/A.app", 128, 0, 1))
+    assert has_icon(icons, Want { path: "/A.app", side: 128 }) && !has_icon(icons, Want { path: "/A.app", side: 64 })
+    let none = std.Vec.new<Want>()
+    assert evict_icons(mut icons, none, 0).is_empty() && icons.is_empty()
+}
+
+priv fn cache_fixture(count: u64) -> Launcher {
+    let s = launcher()
+    s.columns = 3
+    s.lines = 2
+    s.loading = false
+    for i in 0..count {
+        let name: str = "App "
+        name.push_char(std.text.Char(65u32 + i.to_u32()))
+        s.apps.push(app(name, std.text.concat("/", name), name))
+    }
+    refilter(mut s)
+    s
+}
+
+test "wanted pictures cover the page, passing pages and the dragged tile" {
+    let s = cache_fixture(20)
+    assert wanted_icons(s).len() == 6 && nearby_icons(s).len() == 6
+    turn(mut s, 1)
+    assert s.flow.pan == 1.0 && wanted_icons(s).len() == 12
+    s.flow.pan = 0.5
+    assert wanted_icons(s).len() == 12
+    s.flow.pan = 0.0
+    assert wanted_icons(s).len() == 6 && nearby_icons(s).len() == 12
+    s.flow.scale = 2.0
+    let sharp = wanted_icons(s)
+    assert sharp[0].side == icon_side(desktop_layout(s, s.flow.width, s.flow.height).icon, 2.0)
+    s.page = 1
+    assert nearby_icons(s).is_empty()
+}
+
+test "another size stands in until the exact one is there" {
+    let s = cache_fixture(1)
+    s.icons.push(picture("/A.app", 52, 7, 1))
+    assert cached_icon(s, "/A.app", 128).raw == 7 && cached_icon(s, "/B.app", 128).is_none()
+    s.icons.push(picture("/A.app", 128, 8, 1))
+    assert cached_icon(s, "/A.app", 128).raw == 8 && cached_icon(s, "/A.app", 52).raw == 7
+}
+
+test "hiding releases everything but the first page" {
+    let s = cache_fixture(20)
+    let id: u32 = 1
+    for page in 0..4u64 {
+        turn(mut s, page)
+        s.flow.pan = 0.0
+        for want in wanted_icons(s) { s.icons.push(picture(want.path, want.side, id, id.to_u64())); id += 1 }
+    }
+    assert s.icons.len() == 20
+    s.query = "app q"
+    refilter(mut s)
+    s.pending = true
+    let gone = settle_hidden(mut s)
+    assert gone.len() == 14 && s.icons.len() == 6
+    for icon in s.icons { assert icon.image.raw <= 6 }
+    assert s.query == "" && s.first == 0 && s.flow.open == 0.0 && s.flow.sheet.is_empty() && !flowing(s)
+    // The next opening draws without loading anything.
+    prepare_reopen(mut s, false, 960.0, 680.0)
+}
+
+test "a background scan waits for hands, launches and edits" {
+    let s = cache_fixture(3)
+    assert can_publish(s)
+    s.pending = true
+    assert !can_publish(s)
+    s.pending = false
+    s.naming = true
+    assert !can_publish(s)
+    s.naming = false
+    s.drag.pressed = true
+    assert !can_publish(s)
+    s.drag.pressed = false
+    s.flow.held = true
+    assert !can_publish(s)
+}

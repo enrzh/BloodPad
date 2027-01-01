@@ -1,0 +1,313 @@
+namespace bloodpad
+
+priv fn motion_fixture(count: u64) -> Launcher {
+    let s = launcher()
+    s.columns = 3
+    s.lines = 2
+    s.loading = false
+    s.refresh = false
+    s.flow.width = 1000.0
+    s.flow.height = 600.0
+    for i in 0..count {
+        let name: str = "App "
+        name.push_char(std.text.Char(65u32 + i.to_u32()))
+        s.apps.push(app(name, std.text.concat("/", name), name))
+    }
+    refilter(mut s)
+    s.dirty = false
+    place_spots(mut s, false)
+    s
+}
+
+priv fn swipe(mut s: Launcher, mods: u32, x: i32, time: u64) {
+    grid_scroll(mut s, ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods: mods | 0x400000u32, a: x * 16, b: 0, t_ns: time })
+}
+
+const BEGIN: u32 = 0x20000
+const MOVE: u32 = 0x30000
+const LIFT: u32 = 0x50000
+
+// Frames of 16 ms until everything rests. Returns how many it took.
+priv fn run_frames(mut s: Launcher) -> u64 {
+    let n: u64 = 0
+    while flowing(s) && n < 400 { n += 1; step_flow(mut s, n * 16000000, false) }
+    n
+}
+
+priv fn near(a: f32, b: f32) -> bool { a - b < 0.001 && b - a < 0.001 }
+
+test "the page follows the hand point for point and lands without passing its place" {
+    let s = motion_fixture(18)
+    swipe(mut s, BEGIN, -10, 10000000)
+    assert near(s.flow.pan, -0.010) && s.first == 0
+    swipe(mut s, MOVE, -15, 20000000)
+    assert near(s.flow.pan, -0.025) && s.first == 0
+    // The turn is decided at 30 points. The picture must not jump there.
+    swipe(mut s, MOVE, -15, 30000000)
+    assert s.first == 2 && near(s.flow.pan, 1.0 - 0.040)
+    swipe(mut s, MOVE, -200, 40000000)
+    assert near(s.flow.pan, 1.0 - 0.240) && !flowing(s)
+    swipe(mut s, LIFT, 0, 50000000)
+    assert !s.flow.held && s.flow.speed < 0.0 && flowing(s)
+    let last = s.flow.pan
+    let frames: u64 = 0
+    while s.flow.pan != 0.0 {
+        frames += 1
+        step_flow(mut s, frames * 16000000, false)
+        assert s.flow.pan >= 0.0 && s.flow.pan < last + 0.0001 && frames < 60
+        last = s.flow.pan
+    }
+    assert frames > 5 && s.first == 2 && s.flow.speed == 0.0
+}
+
+test "a swipe that is brought back stays on its page" {
+    let s = motion_fixture(18)
+    swipe(mut s, BEGIN, -40, 10000000)
+    assert s.first == 2
+    swipe(mut s, MOVE, 30, 20000000)
+    swipe(mut s, LIFT, 0, 300000000)
+    assert s.first == 0 && s.selected == 0 && near(s.flow.pan, -0.010)
+    assert run_frames(mut s) > 0 && s.flow.pan == 0.0
+}
+
+test "both ends resist and spring back without a turn" {
+    let s = motion_fixture(12)
+    for side: i32 in [1i32, -1] {
+        if side < 0 { turn(mut s, 1); let _ = run_frames(mut s) }
+        let first = s.first
+        swipe(mut s, BEGIN, 100 * side, 10000000)
+        let one = s.flow.pan * side.to_f32()
+        swipe(mut s, MOVE, 100 * side, 20000000)
+        let two = s.flow.pan * side.to_f32()
+        assert one > 0.0 && one < 0.05 && two > one && two - one < one
+        swipe(mut s, LIFT, 0, 30000000)
+        assert s.first == first && run_frames(mut s) > 0 && s.flow.pan == 0.0
+    }
+}
+
+test "keys and dots travel from the page on screen and can turn around midway" {
+    let s = motion_fixture(18)
+    turn(mut s, 2)
+    assert s.flow.pan == 2.0
+    step_flow(mut s, 16000000, false)
+    step_flow(mut s, 32000000, false)
+    let pan = s.flow.pan
+    assert pan > 0.0 && pan < 2.0
+    turn(mut s, 0)
+    assert near(s.flow.pan, pan - 2.0)
+    let _ = run_frames(mut s)
+    assert s.flow.pan == 0.0 && s.first == 0
+    turn(mut s, 1)
+    step_flow(mut s, 9000000000, true)
+    assert s.flow.pan == 0.0 && !flowing(s)
+}
+
+test "dots share the light between two pages" {
+    assert dot_light(1, 1, 0.0) == 1.0 && dot_light(0, 1, 0.0) == 0.0
+    assert near(dot_light(1, 1, 0.25), 0.75) && near(dot_light(0, 1, 0.25), 0.25)
+    assert dot_light(2, 1, 0.25) == 0.0
+}
+
+test "panel opens, turns around while closing and rests" {
+    let s = motion_fixture(4)
+    s.flow.open = 0.0
+    step_flow(mut s, 16000000, false)
+    assert s.flow.open > 0.0 && s.flow.open < 1.0
+    let _ = run_frames(mut s)
+    assert s.flow.open == 1.0
+    s.flow.shown = false
+    step_flow(mut s, 16000000, false)
+    let part = s.flow.open
+    assert part < 1.0 && part > 0.5
+    s.flow.shown = true
+    step_flow(mut s, 32000000, false)
+    assert s.flow.open > part
+    s.flow.shown = false
+    assert run_frames(mut s) < 14 && s.flow.open == 0.0
+    s.flow.shown = true
+    step_flow(mut s, 48000000, true)
+    assert s.flow.open == 1.0
+}
+
+test "filtering lets remaining tiles glide and new ones grow in" {
+    let s = motion_fixture(5)
+    s.query = "app e"
+    refilter(mut s)
+    step_flow(mut s, 16000000, false)
+    assert s.flow.spots.len() == 1 && s.flow.spots[0].key == s.hits[0].key
+    // E comes from the second column of the second row.
+    assert s.flow.spots[0].dx > 0.5 && s.flow.spots[0].dx < 1.0 && s.flow.spots[0].dy > 0.5
+    assert s.flow.spots[0].grow == 1.0 && tiles_moving(s)
+    s.query = ""
+    refilter(mut s)
+    step_flow(mut s, 32000000, false)
+    assert s.flow.spots.len() == 5 && s.flow.spots[0].grow < 1.0
+    assert run_frames(mut s) < 60 && s.flow.spots[0].grow == 1.0 && s.flow.spots[4].dx == 0.0
+}
+
+test "a page change never throws tiles across the screen" {
+    let s = motion_fixture(18)
+    turn(mut s, 1)
+    step_flow(mut s, 16000000, false)
+    for spot in s.flow.spots { assert spot.dx == 0.0 && spot.dy == 0.0 && spot.grow == 1.0 }
+    assert s.flow.spots[0].key == s.hits[6].key
+}
+
+priv fn hand(mut s: Launcher, kind: u32, x: i32, y: i32, now: u64) -> bool {
+    drag_event(mut s, ui.engine.HostEvent { kind: kind, mods: 0, a: x * 16, b: y * 16, t_ns: now }, 1000.0, 600.0, now)
+}
+
+test "neighbours make room while the saved order waits for the drop" {
+    let s = motion_fixture(6)
+    let g = desktop_layout(s, 1000.0, 600.0)
+    let left = (1000.0f32 - g.span) * 0.5
+    let y = (g.margin + g.band + g.row * 0.5).to_i32()
+    let from = (left + g.pitch * 0.5).to_i32()
+    // The rim of the third cell, outside the middle that groups.
+    let to = (left + g.pitch * 2.9).to_i32()
+    assert hand(mut s, ui.engine.EV_DOWN, from, y, 1)
+    assert hand(mut s, ui.engine.EV_MOVE, to, y, 1000)
+    assert s.drag.active && s.drag.target == 2 && s.drag.gap == 0
+    edge_tick(mut s, 60000000)
+    assert s.drag.gap == 0
+    edge_tick(mut s, 130000000)
+    assert s.drag.gap == 2 && slot_item(s, 0) == 1 && slot_item(s, 1) == 2 && slot_item(s, 2) == 0 && slot_item(s, 3) == 3
+    step_flow(mut s, 16000000, false)
+    assert s.flow.spots[0].key == s.hits[1].key && s.flow.spots[0].dx > 0.5
+    assert s.order.is_empty() && !s.save && s.hits[0].name == "App A"
+    assert hand(mut s, ui.engine.EV_UP, to, y, 200000000)
+    assert s.save && s.hits[0].name == "App B" && s.hits[2].name == "App A" && s.selected == 2
+    // The dropped tile starts under the pointer, the others stay where they are.
+    step_flow(mut s, 32000000, false)
+    assert s.flow.spots[2].key == s.hits[2].key && s.flow.spots[2].dx > 0.2
+    assert run_frames(mut s) < 60
+}
+
+test "a cancelled drag returns the tiles and the seen neighbour becomes the partner" {
+    let s = motion_fixture(6)
+    let g = desktop_layout(s, 1000.0, 600.0)
+    let left = (1000.0f32 - g.span) * 0.5
+    let y = (g.margin + g.band + g.row * 0.5 - 11.0).to_i32()
+    let middle = (left + g.pitch * 1.5).to_i32()
+    assert hand(mut s, ui.engine.EV_DOWN, (left + g.pitch * 0.5).to_i32(), y, 1)
+    assert hand(mut s, ui.engine.EV_MOVE, (left + g.pitch * 2.9).to_i32(), y, 1000)
+    edge_tick(mut s, 130000000)
+    step_flow(mut s, 130000000, false)
+    // The second cell now shows the third app.
+    assert hand(mut s, ui.engine.EV_MOVE, middle, y, 140000000)
+    assert s.drag.center && s.drag.mate == 2 && s.drag.gap == 2
+    let copy = s.clone()
+    cancel_drag(mut copy)
+    step_flow(mut copy, 150000000, false)
+    assert copy.hits[0].name == "App A" && copy.flow.spots[0].key == copy.hits[0].key && copy.order.is_empty()
+    edge_tick(mut s, 600000000)
+    assert s.drag.armed
+    assert hand(mut s, ui.engine.EV_UP, middle, y, 610000000)
+    assert s.groups.len() == 1 && s.groups[0].members[0] == "id:app c" && s.groups[0].members[1] == "id:app a"
+}
+
+priv fn folder_fixture() -> Launcher {
+    let s = motion_fixture(8)
+    let keys = std.Vec.new<str>()
+    keys.push("id:app a")
+    keys.push("id:app b")
+    s.groups.push(Folder { key: "folder:x", title: "Werkzeug", members: move keys })
+    for i in 2..8u64 { s.order.push(s.apps[i].key.clone()) }
+    s.order.push("folder:x")
+    refilter(mut s)
+    select_key(mut s, "folder:x")
+    s.dirty = false
+    rest_flow(mut s)
+    s
+}
+
+test "a folder grows from its tile, keeps the grid below and shrinks back" {
+    let s = folder_fixture()
+    assert s.first == 2 && s.selected == 6
+    navigate(mut s, 13)
+    assert s.folder == "folder:x" && s.hits.len() == 2 && s.flow.zoom == 0.0 && flowing(s)
+    assert s.flow.under.len() == 7 && s.flow.under_first == 2
+    assert s.flow.from_x < 0.4 && s.flow.from_y < 0.5
+    step_flow(mut s, 16000000, false)
+    assert s.flow.zoom > 0.0 && s.flow.zoom < 1.0
+    // Turn around before it is open.
+    navigate(mut s, 27)
+    assert s.folder == "" && s.hits.len() == 7 && s.selected == 6 && s.first == 2 && !s.closing
+    assert s.flow.sheet.len() == 2 && s.flow.title == "Werkzeug"
+    let _ = run_frames(mut s)
+    assert s.flow.zoom == 0.0 && s.flow.sheet.is_empty() && s.flow.under.is_empty()
+}
+
+test "escape clears the search, leaves the folder, then closes" {
+    let esc = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: 27, b: 0, t_ns: 1 }
+    let s = folder_fixture()
+    s.query = "app"
+    refilter(mut s)
+    grid_navigate(mut s, esc)
+    assert s.query == "" && !s.closing && s.hits.len() == 7
+    select_key(mut s, "folder:x")
+    navigate(mut s, 13)
+    grid_navigate(mut s, esc)
+    assert s.folder == "" && !s.closing
+    grid_navigate(mut s, esc)
+    assert s.closing
+    // While an app starts the panel is already out of sight and only goes away.
+    let t = motion_fixture(3)
+    t.query = "app"
+    t.pending = true
+    grid_navigate(mut t, esc)
+    assert t.closing
+}
+
+test "typing in a folder searches everything, renaming keeps its letters" {
+    let s = folder_fixture()
+    navigate(mut s, 13)
+    s.naming = true
+    assert !type_to_search(mut s, ui.engine.EV_TEXT) && s.folder.len > 0
+    s.naming = false
+    assert !type_to_search(mut s, ui.engine.EV_KEY) && s.folder.len > 0
+    assert type_to_search(mut s, ui.engine.EV_TEXT) && s.folder == ""
+    assert !type_to_search(mut s, ui.engine.EV_TEXT)
+}
+
+test "arrows, return and paging work inside a folder" {
+    let s = folder_fixture()
+    navigate(mut s, 13)
+    navigate(mut s, 0xf703)
+    assert s.selected == 1 && !s.request
+    navigate(mut s, 0xf703)
+    assert s.selected == 1
+    navigate(mut s, 13)
+    assert s.request && s.hits[s.selected].name == "App B"
+}
+
+test "drawn tiles sit where clicks look for them, also while a page passes by" {
+    let s = motion_fixture(18)
+    let scene = ui.Scene.open<Action>(1024, 1000.0, 600.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    let g = desktop_layout(s, 1000.0, 600.0)
+    let track = ui.key("pad").child("content").child("grid").child("track")
+    let first = ui.Id.index(track, 0).child("page")
+    let tile = ui.Id.index(ui.Id.index(first, 4), 4)
+    assert scene.rect_of(tile) is .Some(_)
+    if scene.rect_of(tile) is .Some(r) {
+        assert near(r.x, (1000.0 - g.span) * 0.5 + 4.0 + g.pitch) && near(r.w, g.pitch - 8.0)
+        assert r.y - (g.margin + g.band + g.row + 2.0) < 0.6 && (g.margin + g.band + g.row + 2.0) - r.y < 0.6
+        // A click goes through the full-page wrappers to this tile.
+        ui.dispatch(mut scene, mut s, Action.Focus)
+        scene.input(mut s, .Down { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 })
+        scene.input(mut s, .Up { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 })
+        assert s.request && s.selected == 4
+        s.request = false
+    }
+    for pan: f32 in [-0.4f32, 0.9, -0.9] {
+        s.flow.pan = pan
+        scene.invalidate()
+        let _ = scene.step(s, mut shell, ui.OutlineText {})
+        if scene.rect_of(tile) is .Some(r) { assert near(r.x, (1000.0 - g.span) * 0.5 + 4.0 + g.pitch + pan * 1000.0) }
+        else { assert false }
+    }
+    assert scene.rect_of(ui.Id.index(ui.Id.index(ui.Id.index(track, 1).child("page"), 0), 6)) is .Some(_)
+}

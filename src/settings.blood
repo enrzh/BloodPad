@@ -156,7 +156,7 @@ priv fn hidden_rows(s: Launcher, mut v: ui.View<Action>, inks: Inks) {
     let plain = v.style(ui.Style { radius: 8.0 })
     let end = std.num.min(s.hits.len(), s.first + s.lines)
     for i in s.first..end {
-        let image = cached_icon(s, s.hits[i].path)
+        let image = cached_icon(s, s.hits[i].path, icon_side(28.0, s.flow.scale))
         v.row_ix(i, ui.Box { h: .Fixed(SETTINGS_ROW), gap: 10.0, align: .Center,
             style: if i == s.selected { selected } else { plain } }.with_pad_xy(12.0, 0.0)) { mut v =>
             if !image.is_none() { v.image("icon", ui.Size.new(28.0, 28.0), image) }

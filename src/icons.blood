@@ -1,0 +1,128 @@
+namespace bloodpad
+
+/// One uploaded picture of an app in exactly the pixels it is drawn with.
+pub struct Icon {
+    path: str
+    side: u32
+    image: ui.ImageId
+    used: u64
+}
+
+pub struct Want { path: str, side: u32 }
+
+// Pictures outside the current and neighbouring pages stay only within this limit.
+pub const ICON_BUDGET: u64 = 6291456
+
+pub fn icon_bytes(side: u32) -> u64 { side.to_u64() * side.to_u64() * 4 }
+
+/// Even pixel size for a picture of this many points.
+pub fn icon_side(points: f32, scale: f32) -> u32 {
+    let pixels = (points * (if scale > 0.0 { scale } else { 1.0 })).to_u32()
+    std.num.max(16u32, std.num.min(512u32, (pixels + 1) / 2 * 2))
+}
+
+priv fn add_want(mut wanted: std.Vec<Want>, path: str, side: u32) {
+    for item in wanted { if item.side == side && item.path == path { return } }
+    wanted.push(Want { path: path.clone(), side: side })
+}
+
+priv fn want_page(s: Launcher, mut wanted: std.Vec<Want>, rows: [App], first: u64, big: u32, small: u32) {
+    let start = first * s.columns
+    for i in start..std.num.max(start, std.num.min(start + s.columns * s.lines, rows.len())) {
+        if rows[i].key.starts_with("folder:") {
+            let inside = members(s, rows[i].key)
+            for j in 0..std.num.min(4u64, inside.len()) { add_want(mut wanted, inside[j].path, small) }
+        } else { add_want(mut wanted, rows[i].path, big) }
+    }
+}
+
+/// Everything the next frame draws.
+pub fn wanted_icons(s: Launcher) -> std.Vec<Want> {
+    let wanted = std.Vec.new<Want>()
+    if s.page == 2 {
+        let paths = std.Vec.new<str>()
+        visible_paths(s, mut paths)
+        for path in paths { add_want(mut wanted, path, icon_side(28.0, s.flow.scale)) }
+        return wanted
+    }
+    let icon = desktop_layout(s, s.flow.width, s.flow.height).icon
+    let big = icon_side(icon, s.flow.scale)
+    let small = icon_side(icon * 0.40, s.flow.scale)
+    want_page(s, mut wanted, s.hits, s.first, big, small)
+    // Pages passing by.
+    let page = s.first / s.lines
+    for n in 0..page_count(s) {
+        let away = n.to_f32() - page.to_f32() + s.flow.pan
+        if n != page && s.flow.pan != 0.0 && away > -1.0 && away < 1.0 { want_page(s, mut wanted, s.hits, n * s.lines, big, small) }
+    }
+    if s.folder.len > 0 { want_page(s, mut wanted, s.flow.under, s.flow.under_first, big, small) }
+    else if !s.flow.sheet.is_empty() { want_page(s, mut wanted, s.flow.sheet, s.flow.sheet_first, big, small) }
+    if s.drag.active && s.drag.source < s.hits.len() {
+        let row = s.hits[s.drag.source].clone()
+        if !row.key.starts_with("folder:") { add_want(mut wanted, row.path, big) }
+    }
+    wanted
+}
+
+/// The pages a swipe can reach next. Loaded one at a time while nothing else happens.
+pub fn nearby_icons(s: Launcher) -> std.Vec<Want> {
+    let wanted = std.Vec.new<Want>()
+    if s.page != 0 { return wanted }
+    let icon = desktop_layout(s, s.flow.width, s.flow.height).icon
+    let big = icon_side(icon, s.flow.scale)
+    let small = icon_side(icon * 0.40, s.flow.scale)
+    let page = s.first / s.lines
+    if page + 1 < page_count(s) { want_page(s, mut wanted, s.hits, s.first + s.lines, big, small) }
+    if page > 0 { want_page(s, mut wanted, s.hits, s.first - s.lines, big, small) }
+    wanted
+}
+
+pub fn has_icon(icons: [Icon], want: Want) -> bool {
+    for icon in icons { if icon.side == want.side && icon.path == want.path { return true } }
+    false
+}
+
+/// Drop the least recently used pictures until the rest fits. Kept ones never go.
+/// Returns the images to release.
+pub fn evict_icons(mut icons: std.Vec<Icon>, keep: [Want], budget: u64) -> std.Vec<ui.ImageId> {
+    let gone = std.Vec.new<ui.ImageId>()
+    let total: u64 = 0
+    for icon in icons { total += icon_bytes(icon.side) }
+    let free = std.Vec.new<bool>()
+    for icon in icons {
+        let kept = false
+        for want in keep { if icon.side == want.side && icon.path == want.path { kept = true; break } }
+        free.push(!kept)
+    }
+    while total > budget {
+        let oldest = icons.len()
+        for i in 0..icons.len() {
+            if free[i] && (oldest == icons.len() || icons[i].used < icons[oldest].used) { oldest = i }
+        }
+        if oldest == icons.len() { break }
+        total -= icon_bytes(icons[oldest].side)
+        if !icons[oldest].image.is_none() { gone.push(icons[oldest].image) }
+        let _ = icons.try_remove(oldest)
+        let _ = free.try_remove(oldest)
+    }
+    gone
+}
+
+pub fn touch_icons(mut icons: std.Vec<Icon>, wanted: [Want], stamp: u64) {
+    for i in 0..icons.len() {
+        for want in wanted {
+            if icons[i].side == want.side && icons[i].path == want.path { icons[i].used = stamp; break }
+        }
+    }
+}
+
+/// The picture closest to the wanted size. Another size still beats a placeholder.
+pub fn cached_icon(s: Launcher, path: str, side: u32) -> ui.ImageId {
+    let other = ui.ImageId.none()
+    for icon in s.icons {
+        if icon.path != path { continue }
+        if icon.side == side { return icon.image }
+        if !icon.image.is_none() { other = icon.image }
+    }
+    other
+}

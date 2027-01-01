@@ -1,6 +1,9 @@
 #import "BloodPad.h"
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
+#include <malloc/malloc.h>
 #include <string.h>
+#include <sys/stat.h>
 
 static NSString *absolutePath(const uint8_t *bytes, size_t length) {
     if (!bytes || !length || bytes[0] != '/' || memchr(bytes, 0, length)) return nil;
@@ -96,6 +99,83 @@ NSString *BPDisplayName(NSURL *url, NSDictionary *info, NSArray *languages, NSSt
     return localizedName(url, languages) ?: bundleName(info) ?: stem;
 }
 
+@interface BPScanLock : NSObject
+@end
+@implementation BPScanLock
+@end
+
+// Parsed bundles by path, each with the identity of what was read. A later scan
+// only lists folders and stats bundles, and parses what is new or changed.
+// Scans of several roots run at the same time.
+static id scanLock(void) { return BPScanLock.class; }
+static NSMutableDictionary<NSString *, NSArray *> *parsedApps;
+static NSArray *parsedLanguages;
+static uint64_t parseCount;
+uint64_t BPParseCount(void) { @synchronized (scanLock()) { return parseCount; } }
+uint64_t BPParsedApps(void) { @synchronized (scanLock()) { return parsedApps.count; } }
+
+static NSString *bundleStamp(NSString *path) {
+    NSMutableString *stamp = [NSMutableString string];
+    for (NSString *part in @[@"", @"Contents", @"Contents/Info.plist", @"Contents/MacOS", @"Contents/Resources"]) {
+        struct stat st;
+        if (stat([path stringByAppendingPathComponent:part].fileSystemRepresentation, &st)) { [stamp appendString:@"-;"]; continue; }
+        [stamp appendFormat:@"%llu.%ld.%ld.%lld;", (unsigned long long)st.st_ino,
+            st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec, (long long)st.st_size];
+    }
+    return stamp;
+}
+
+// A row of a scan, or NSNull for a bundle the launcher does not show.
+static id parsedApp(NSURL *url, NSString *appPath) {
+    NSString *stamp = bundleStamp(appPath);
+    NSArray *languages = NSLocale.preferredLanguages;
+    @synchronized (scanLock()) {
+        if (![parsedLanguages isEqual:languages]) { parsedApps = [NSMutableDictionary dictionary]; parsedLanguages = languages; }
+        NSArray *known = parsedApps[appPath];
+        // The program can lose its permission without any of these dates changing.
+        if ([known[0] isEqual:stamp] && !access([known[2] fileSystemRepresentation], X_OK)) return known[1];
+        parseCount++;
+    }
+    id row = NSNull.null;
+    NSDictionary *info = application(appPath);
+    if (info) {
+        NSString *identifier = textValue(info[@"CFBundleIdentifier"]) ?: @"";
+        // Finder can report a filename or short name for ordinary bundles.
+        // System apps can instead have a translated name supplied by macOS.
+        BOOL systemApp = [appPath hasPrefix:@"/System/Applications/"] ||
+                         [identifier hasPrefix:@"com.apple."];
+        NSString *finder = systemApp ? [NSFileManager.defaultManager displayNameAtPath:appPath] : nil;
+        NSString *name = BPDisplayName(url, info, languages, finder);
+        NSString *english = localizedName(url, @[@"en"]) ?: bundleName(info) ?: @"";
+        row = @{
+            @(BP_ENGLISH): [english dataUsingEncoding:NSUTF8StringEncoding],
+            @(BP_ID): [identifier dataUsingEncoding:NSUTF8StringEncoding],
+            @(BP_PATH): [appPath dataUsingEncoding:NSUTF8StringEncoding],
+            @(BP_NAME): [name dataUsingEncoding:NSUTF8StringEncoding],
+            @(BP_STAMP): [stamp dataUsingEncoding:NSUTF8StringEncoding]
+        };
+    }
+    @synchronized (scanLock()) {
+        // Bundles the launcher does not show are cheap to read and can become valid any time.
+        if (info) parsedApps[appPath] = @[stamp, row,
+            [appPath stringByAppendingFormat:@"/Contents/MacOS/%@", info[@"CFBundleExecutable"]]];
+        else [parsedApps removeObjectForKey:appPath];
+    }
+    return row;
+}
+
+// A requested refresh reads everything again, including names inside unchanged bundles.
+void bp_forget(void) { @synchronized (scanLock()) { [parsedApps removeAllObjects]; } }
+
+// Forget bundles below a completely read root that are gone.
+static void forgetMissing(NSString *root, NSSet *seen) {
+    NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
+    @synchronized (scanLock()) {
+        for (NSString *path in parsedApps.allKeys)
+            if ([path hasPrefix:prefix] && ![seen containsObject:path]) [parsedApps removeObjectForKey:path];
+    }
+}
+
 BPData *bp_scan(const uint8_t *root, size_t length) {
     @autoreleasepool {
         NSString *path = absolutePath(root, length);
@@ -115,6 +195,7 @@ BPData *bp_scan(const uint8_t *root, size_t length) {
             }];
         if (!files) return NULL;
         NSMutableArray *rows = [NSMutableArray array];
+        NSMutableSet *seen = [NSMutableSet set];
         for (NSURL *url in files) @autoreleasepool {
             if (![url.pathExtension.lowercaseString isEqual:@"app"]) continue;
             [files skipDescendants];
@@ -126,24 +207,32 @@ BPData *bp_scan(const uint8_t *root, size_t length) {
             NSString *appPath = [path stringByAppendingPathComponent:
                 url.relativePath.precomposedStringWithCanonicalMapping];
             if (![appPath isEqual:raw] && ![fm fileExistsAtPath:appPath]) appPath = raw;
-            NSDictionary *info = application(appPath);
-            if (!info) continue;
-            NSString *identifier = textValue(info[@"CFBundleIdentifier"]) ?: @"";
-            // Finder can report a filename or short name for ordinary bundles.
-            // System apps can instead have a translated name supplied by macOS.
-            BOOL systemApp = [appPath hasPrefix:@"/System/Applications/"] ||
-                             [identifier hasPrefix:@"com.apple."];
-            NSString *finder = systemApp ? [fm displayNameAtPath:appPath] : nil;
-            NSString *name = BPDisplayName(url, info, NSLocale.preferredLanguages, finder);
-            NSString *english = localizedName(url, @[@"en"]) ?: bundleName(info) ?: @"";
-            [rows addObject:@{
-                @(BP_ENGLISH): [english dataUsingEncoding:NSUTF8StringEncoding],
-                @(BP_ID): [identifier dataUsingEncoding:NSUTF8StringEncoding],
-                @(BP_PATH): [appPath dataUsingEncoding:NSUTF8StringEncoding],
-                @(BP_NAME): [name dataUsingEncoding:NSUTF8StringEncoding]
-            }];
+            [seen addObject:appPath];
+            id row = parsedApp(url, appPath);
+            if (row != NSNull.null) [rows addObject:row];
         }
+        if (!failed) forgetMissing(path, seen);
         return failed ? NULL : snapshot(rows);
+    }
+}
+
+// Order-independent fingerprint of a snapshot. Equal values mean that nothing a
+// launcher shows has changed. 0 only for NULL.
+uint64_t bp_digest(const BPData *scan) {
+    if (!scan) return 0;
+    @autoreleasepool {
+        uint64_t sum = 1;
+        for (NSDictionary *row in (__bridge NSArray *)scan) {
+            uint64_t hash = 14695981039346656037ull;
+            for (uint32_t field = 0; field <= BP_STAMP; field++) {
+                NSData *bytes = row[@(field)];
+                const uint8_t *p = bytes.bytes;
+                for (NSUInteger i = 0; i < bytes.length; i++) hash = (hash ^ p[i]) * 1099511628211ull;
+                hash = (hash ^ 0xff) * 1099511628211ull;
+            }
+            sum += hash;
+        }
+        return sum ?: 1;
     }
 }
 
@@ -230,25 +319,28 @@ BPData *bp_result(const BPData *task) {
     }
 }
 
-static int32_t imagePixels(NSImage *icon, uint8_t *out, size_t capacity) {
+// Draws into exactly side x side pixels. AppKit picks the closest representation,
+// so no larger bitmap stays behind.
+static int32_t imagePixels(NSImage *icon, int side, uint8_t *out, size_t capacity) {
     @autoreleasepool {
-        if (!NSThread.isMainThread || !out || capacity < 128*128*4) return 0;
+        if (!NSThread.isMainThread || !out || capacity < (size_t)side*side*4) return 0;
         NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-            pixelsWide:128 pixelsHigh:128 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+            pixelsWide:side pixelsHigh:side bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
             isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bitmapFormat:0
-            bytesPerRow:512 bitsPerPixel:32];
+            bytesPerRow:side*4 bitsPerPixel:32];
         NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
         if (!ctx || !icon) return 0;
         [NSGraphicsContext saveGraphicsState];
         NSGraphicsContext.currentContext = ctx;
-        [icon drawInRect:NSMakeRect(0,0,128,128) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1];
+        ctx.imageInterpolation = NSImageInterpolationHigh;
+        [icon drawInRect:NSMakeRect(0,0,side,side) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1];
         [NSGraphicsContext restoreGraphicsState];
         NSBitmapImageRep *rgb = [rep bitmapImageRepByConvertingToColorSpace:NSColorSpace.sRGBColorSpace
             renderingIntent:NSColorRenderingIntentDefault];
         if (!rgb || rgb.bitsPerPixel != 32 || rgb.isPlanar || rgb.bitmapFormat != 0) return 0;
-        for (int y = 0; y < 128; y++) {
+        for (int y = 0; y < side; y++) {
             const uint8_t *src = rgb.bitmapData + y * rgb.bytesPerRow;
-            for (int x = 0; x < 128; x++, src += 4, out += 4) {
+            for (int x = 0; x < side; x++, src += 4, out += 4) {
                 unsigned a = src[3];
                 for (int c = 0; c < 3; c++) out[c] = a ? MIN(255u, (src[c]*255u + a/2)/a) : 0;
                 out[3] = a;
@@ -258,12 +350,16 @@ static int32_t imagePixels(NSImage *icon, uint8_t *out, size_t capacity) {
     }
 }
 
-int32_t bp_pixels(const uint8_t *path, size_t length, uint8_t *out, size_t capacity) {
+int32_t bp_tile(const uint8_t *path, size_t length, uint32_t side, uint8_t *out, size_t capacity) {
     @autoreleasepool {
         NSString *file = absolutePath(path, length);
-        if (!NSThread.isMainThread || !application(file)) return 0;
-        return imagePixels([NSWorkspace.sharedWorkspace iconForFile:file], out, capacity);
+        if (side < 16 || side > 512 || !NSThread.isMainThread || !application(file)) return 0;
+        return imagePixels([NSWorkspace.sharedWorkspace iconForFile:file], (int)side, out, capacity);
     }
+}
+
+int32_t bp_pixels(const uint8_t *path, size_t length, uint8_t *out, size_t capacity) {
+    return bp_tile(path, length, 128, out, capacity);
 }
 
 static int32_t launchState = -1;
@@ -369,9 +465,27 @@ static NSImage *appIcon(uint32_t style) {
     return [[NSImage alloc] initWithContentsOfFile:file];
 }
 
+// The Dock draws at most 128 points. Keep 256 pixels, not the 1024 pixel original.
+NSImage *BPDockIcon(uint32_t style) {
+    enum { side = 256 };
+    NSImage *full = appIcon(style);
+    NSMutableData *rgba = [NSMutableData dataWithLength:side*side*4];
+    if (!full || !imagePixels(full, side, rgba.mutableBytes, rgba.length)) return nil;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:side pixelsHigh:side bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bitmapFormat:NSBitmapFormatAlphaNonpremultiplied
+        bytesPerRow:side*4 bitsPerPixel:32];
+    memcpy(rep.bitmapData, rgba.bytes, rgba.length);
+    rep = [rep bitmapImageRepByRetaggingWithColorSpace:NSColorSpace.sRGBColorSpace] ?: rep;
+    NSImage *small = [[NSImage alloc] initWithSize:NSMakeSize(128, 128)];
+    rep.size = small.size;
+    [small addRepresentation:rep];
+    return small;
+}
+
 int32_t bp_badge(uint32_t style) {
     @autoreleasepool {
-        NSImage *image = appIcon(style);
+        NSImage *image = BPDockIcon(style);
         if (!image) return 0;
         NSApp.applicationIconImage = image;
         return 1;
@@ -379,7 +493,7 @@ int32_t bp_badge(uint32_t style) {
 }
 
 int32_t bp_badge_pixels(uint32_t style, uint8_t *out, size_t capacity) {
-    @autoreleasepool { return imagePixels(appIcon(style), out, capacity); }
+    @autoreleasepool { return imagePixels(appIcon(style), 128, out, capacity); }
 }
 
 int32_t bp_front(void) {
@@ -401,7 +515,7 @@ void bp_measurement(uint64_t ns) {
 
 BPData *bp_info(void) {
     @autoreleasepool {
-        NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.0.0";
+        NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.1.0";
         NSString *stamp = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterMediumStyle
                                                        timeStyle:NSDateFormatterShortStyle];
         NSString *reduced = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? @"1" : @"0";
@@ -593,6 +707,10 @@ int BPPanelKey(BOOL shown, BOOL active, BOOL own, NSUInteger code, NSUInteger fl
 }
 - (void)reopen:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
     [self.queue addObject:@1];
+    // The event loop may be in the middle of a long idle wait. End it now.
+    NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
+        modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
+    if (wake) [NSApp postEvent:wake atStart:NO];
 }
 - (void)resigned:(NSNotification *)note {
     if (!self.shown) {
@@ -650,6 +768,23 @@ int32_t bp_menu(int32_t canHide) {
     }
 }
 
+// Layers join the layer tree only with the first display, views are there at once.
+static void metalLayers(NSView *view, void (^use)(CAMetalLayer *)) {
+    if ([view.layer isKindOfClass:CAMetalLayer.class]) use((CAMetalLayer *)view.layer);
+    for (NSView *child in view.subviews) metalLayers(child, use);
+}
+
+// The launcher's own window. During start the key window can be missing or belong to
+// an input method, so look for the one that draws with Metal.
+NSWindow *BPPanelWindow(NSArray<NSWindow *> *windows) {
+    for (NSWindow *window in windows) {
+        __block BOOL found = NO;
+        metalLayers(window.contentView, ^(CAMetalLayer *layer) { found = YES; });
+        if (found) return window;
+    }
+    return nil;
+}
+
 void bp_panel(int32_t state) {
     if (state < 0) {
         if (!events) return;
@@ -676,10 +811,44 @@ void bp_panel(int32_t state) {
     }
     events.shown = state != 0;
     if (state) {
-        events.panel = NSApp.keyWindow ?: NSApp.orderedWindows.firstObject ?: events.panel;
+        events.panel = BPPanelWindow(NSApp.windows) ?: NSApp.keyWindow ?: NSApp.orderedWindows.firstObject ?: events.panel;
         if (events.panel && !events.panel.isKeyWindow) [events.panel makeKeyAndOrderFront:nil];
     }
 }
+// Opacity of the whole panel. An almost invisible panel lets clicks through,
+// for example while an app is still starting.
+void BPFade(NSWindow *panel, float alpha) {
+    CGFloat value = alpha >= 1 ? 1 : alpha > 0 ? alpha : 0;
+    if (panel.alphaValue != value) panel.alphaValue = value;
+    BOOL through = value < 0.05;
+    if (panel.ignoresMouseEvents != through) panel.ignoresMouseEvents = through;
+}
+void bp_fade(float alpha) { BPFade(events.panel, alpha); }
+
+// A hidden window keeps its full-screen drawables. Shrinking the layer to the
+// smallest valid size makes Core Animation drop them, growing it brings them back.
+int BPSurfaces(NSView *root, BOOL shown) {
+    __block int changed = 0;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    metalLayers(root, ^(CAMetalLayer *layer) {
+        CGSize full = CGSizeMake(MAX(1, round(layer.bounds.size.width * layer.contentsScale)),
+                                 MAX(1, round(layer.bounds.size.height * layer.contentsScale)));
+        BOOL small = layer.drawableSize.width <= 1 && layer.drawableSize.height <= 1;
+        if (shown == small) { layer.drawableSize = shown ? full : CGSizeMake(1, 1); changed++; }
+    });
+    [CATransaction commit];
+    return changed;
+}
+
+void bp_surfaces(int32_t shown) {
+    @autoreleasepool {
+        if (!NSThread.isMainThread || !events.panel) return;
+        BPSurfaces(events.panel.contentView, shown != 0);
+        if (!shown) malloc_zone_pressure_relief(NULL, 0);
+    }
+}
+
 int32_t bp_event(void) {
     NSNumber *first = events.queue.firstObject;
     if (first) [events.queue removeObjectAtIndex:0];

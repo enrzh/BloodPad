@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-version=1.0.0
+version=1.1.0
 build=.blood/build
 mkdir -p "$build"
 export TMPDIR="$PWD/$build"

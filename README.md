@@ -1,12 +1,12 @@
 # BloodPad
 
-BloodPad zeigt Apps in einem rahmenlosen Blood-UI-Panel am Mauszeiger. Direkt tippen, mit Pfeiltasten auswählen und mit Return oder Klick öffnen. Im Hauptgitter blättern horizontale oder vertikale Trackpad-Gesten, das Mausrad und die Punkte unter dem Raster seitenweise. Die Pfeiltasten wechseln am Seitenrand mit der Auswahl weiter. In den Einstellungen bleiben ausgeblendete Apps zeilenweise scrollbar. Escape oder ein Klick auf den Hintergrund blendet das Panel aus. Das Dock-Symbol zeigt und verbirgt dasselbe Fenster. Das gewählte globale Kürzel öffnet es. Beim Wechsel in eine andere App, auch per ⌘Tab, verschwindet BloodPad. Unter ⚙ stehen Aus, ⌃⌥B und ⌃⌥P zur Wahl. Standard ist Aus. Zum vollständigen Beenden in den Einstellungen „BloodPad beenden“ wählen.
+BloodPad zeigt Apps in einem rahmenlosen Blood-UI-Panel am Mauszeiger. Direkt tippen, mit Pfeiltasten auswählen und mit Return oder Klick öffnen. Im Hauptgitter blättern horizontale oder vertikale Trackpad-Gesten, das Mausrad und die Punkte unter dem Raster seitenweise. Die Pfeiltasten wechseln am Seitenrand mit der Auswahl weiter. In den Einstellungen bleiben ausgeblendete Apps zeilenweise scrollbar. Ein Klick auf den Hintergrund blendet das Panel aus, ebenso Escape bei leerer Suche. Das Dock-Symbol zeigt und verbirgt dasselbe Fenster. Das gewählte globale Kürzel öffnet es. Beim Wechsel in eine andere App, auch per ⌘Tab, verschwindet BloodPad. Unter ⚙ stehen Aus, ⌃⌥B und ⌃⌥P zur Wahl. Standard ist Aus. Zum vollständigen Beenden in den Einstellungen „BloodPad beenden“ wählen.
 
-Mit ⌘, oder dem Zahnrad öffnest du die Einstellungen über dem gedimmten Raster. Die Seitenleiste führt zu Allgemein, Darstellung, Ausgeblendete Apps sowie Info & Updates. Über ×, Escape oder einen Klick daneben kehrst du aus jeder Kategorie zur bisherigen Seite und Suche zurück. Ein Rechtsklick auf eine App öffnet ein natives Menü mit „Öffnen“ und „Aus BloodPad ausblenden“. Escape beendet zuerst einen laufenden Ziehvorgang, danach die Einstellungen, den Ordner und zuletzt BloodPad als sichtbares Panel.
+Mit ⌘, oder dem Zahnrad öffnest du die Einstellungen über dem gedimmten Raster. Die Seitenleiste führt zu Allgemein, Darstellung, Ausgeblendete Apps sowie Info & Updates. Über ×, Escape oder einen Klick daneben kehrst du aus jeder Kategorie zur bisherigen Seite und Suche zurück. Ein Rechtsklick auf eine App öffnet ein natives Menü mit „Öffnen“ und „Aus BloodPad ausblenden“. Escape beendet zuerst einen laufenden Ziehvorgang, danach die Einstellungen, leert dann die Suche, verlässt den Ordner und blendet zuletzt BloodPad aus. Tippen im geöffneten Ordner sucht sofort in allen Apps.
 
 ## Ordner und Reihenfolge
 
-Ziehe bei leerer Suche eine App in die Mitte einer anderen. Halte sie dort etwa 0,45 Sekunden, bis die Kachel heller wird, und lasse los. So erstellst du einen Ordner oder fügst einem vorhandenen Ordner eine App hinzu. Schnelles Ablegen sortiert weiter um. Öffne den Ordner per Klick oder Return. Klicke zum Umbenennen in den Titel. Die Apps im Ordner lassen sich wie im Raster öffnen, umsortieren und seitenweise durchblättern. Ziehe eine App zum Herausnehmen über die abgerundete Fläche bis an den Fensterrand und lasse innerhalb des Fensters los. Bleibt ein Mitglied übrig, löst sich der Ordner auf.
+Ziehe bei leerer Suche eine App in die Mitte einer anderen. Halte sie dort etwa 0,45 Sekunden, bis die Kachel heller wird, und lasse los. So erstellst du einen Ordner oder fügst einem vorhandenen Ordner eine App hinzu. Schnelles Ablegen sortiert weiter um. Neben der Kachelmitte rücken die Nachbarn nach 0,12 Sekunden zur Seite, gespeichert wird erst beim Loslassen. Öffne den Ordner per Klick oder Return. Er wächst aus seiner Kachel über das abgedunkelte Raster. Ein Klick daneben schließt ihn. Klicke zum Umbenennen in den Titel. Die Apps im Ordner lassen sich wie im Raster öffnen, umsortieren und seitenweise durchblättern. Ziehe eine App zum Herausnehmen über die abgerundete Fläche bis an den Fensterrand und lasse innerhalb des Fensters los. Bleibt ein Mitglied übrig, löst sich der Ordner auf.
 
 Die Suche zeigt einzelne Apps auch aus Ordnern. Ausgeblendete oder vorübergehend fehlende Mitglieder behalten ihre Zuordnung. Ohne sichtbare Mitglieder verschwindet die Kachel bis zur Rückkehr einer App. Ordner sind lokale Gruppen. App-Dateien bleiben unverändert.
 
@@ -22,7 +22,7 @@ macOS auf Apple Silicon, Xcode Command Line Tools, Blood 0.0.27 im PATH und die 
 
 ```sh
 mkdir -p .blood/build
-xcrun clang -fobjc-arc -framework AppKit -framework Foundation native/BloodPad.m native/tests.m -o .blood/build/native-tests
+xcrun clang -fobjc-arc -framework AppKit -framework Foundation -framework QuartzCore native/BloodPad.m native/tests.m -o .blood/build/native-tests
 .blood/build/native-tests
 blood check
 blood test
@@ -33,6 +33,8 @@ Der letzte Schritt erzeugt eine ausführbare Datei. Die Prüfung startet weder d
 
 `native/tests.m` erzeugt unter .blood/build einen eigenen UUID-Ordner mit künstlichen Bundles und nicht lauffähigen Platzhaltern. Geprüft werden leere und fehlende Wurzeln, ungültige Pfade, Unterordner, gemischte Endung, UTF-8, Namenspriorität und Ersatzname, leere und doppelte IDs, symbolische Links, Agenten, Hintergrunddienste, falsche Pakettypen, defekte Executable-Angaben, fehlende Programme und eingebettete Apps. Dazu kommen Puffergrenzen, PNG-Signatur und abgelehnte Startanfragen. Ein Workspace-Testdouble kontrolliert Ziel, Aktivierung, Wiederverwendung einer Instanz und beide Callback-Ergebnisse. Kein gültiger Startauftrag geht an macOS. Der Test scannt keine installierten Apps.
 
+`scripts/verify.sh` führt alle Prüfungen in einem frischen Ordner aus und verschiebt ihn danach mit `/usr/bin/trash` in den Papierkorb. Fehlt das Werkzeug oder misslingt das Aufräumen, endet das Skript nicht mit 0.
+
 ## C-ABI in native/BloodPad.h
 
 Alle Eingabepfade sind absolut und bestehen aus UTF-8-Bytes mit expliziter Länge ohne NUL. Sie müssen nur während des Aufrufs gültig sein.
@@ -41,7 +43,12 @@ Alle Eingabepfade sind absolut und bestehen aus UTF-8-Bytes mit expliziter Läng
 | --- | --- |
 | bp_scan | Liest synchron eine Wurzel mit NSFileManager. Auf einem Worker aufrufen. NULL bei ungültiger oder nicht lesbarer Wurzel, ein leerer Snapshot bei null Treffern. Keine garantierte Reihenfolge. |
 | bp_count | Anzahl der Zeilen. NULL liefert 0. |
-| bp_read | Zeilen ab 0. Feld 0 Bundle-ID, 1 Pfad, 2 lokalisierter Anzeigename, 4 englischer oder ursprünglicher Bundle-Name. UTF-8 ohne Terminator. Mit NULL und 0 die Bytezahl abfragen, dann in eigenen Puffer kopieren. Zu kleine Puffer bleiben unverändert. 0 bedeutet leeres Feld oder ungültigen Zugriff. |
+| bp_read | Zeilen ab 0. Feld 0 Bundle-ID, 1 Pfad, 2 lokalisierter Anzeigename, 4 englischer oder ursprünglicher Bundle-Name, 5 Kennung des gelesenen Stands (Inode, Änderungszeit und Größe wichtiger Bundle-Teile). UTF-8 ohne Terminator. Mit NULL und 0 die Bytezahl abfragen, dann in eigenen Puffer kopieren. Zu kleine Puffer bleiben unverändert. 0 bedeutet leeres Feld oder ungültigen Zugriff. |
+| bp_digest | Fingerabdruck eines Snapshots, unabhängig von der Reihenfolge. Gleich heißt unverändert, 0 nur bei NULL. |
+| bp_forget | Verwirft die gemerkten Bundles. Die nächsten Scans lesen alles neu. |
+| bp_tile | Auf dem Hauptthread das Systemicon als RGBA8 in genau der angefragten Kantenlänge, 16 bis 512 Pixel. bp_pixels ist dasselbe mit 128. |
+| bp_fade | Auf dem Hauptthread die Deckkraft des Panels von 0 bis 1. Unter 0,05 gehen Klicks hindurch. |
+| bp_surfaces | Auf dem Hauptthread. 0 gibt die bildschirmgroßen Zeichenflächen des verborgenen Panels und freie Heap-Seiten zurück, 1 stellt die Größe vor dem nächsten Bild wieder her. |
 | bp_icon | Auf dem Hauptthread bei Bedarf NSWorkspace-Systemicon als PNG abrufen. Eigenes Ergebnis mit Zeile 0, Feld 3. NULL bei Fehler. Die angefragten 128 Punkte garantieren keine feste Pixelgröße. |
 | bp_release | Jeden erfolgreichen Scan und jedes Icon genau einmal nach dem letzten Zugriff freigeben. NULL erlaubt. |
 | bp_open | Auf dem Hauptthread. 0 lehnt ohne Callback ab. Bei 1 den Kontext bis zum einmaligen Callback auf der Hauptqueue gültig halten. Erfolg 1, sonst 0 mit nur im Callback gültiger UTF-8-Fehlermeldung. NSWorkspace soll aktivieren und keine neue Instanz erzwingen. Erfolg bestätigt keine tatsächliche Fokusübernahme. |
@@ -54,15 +61,32 @@ Bei Über.app lieferte fileURLWithPath das Ü als U und kombinierendes Trema (NF
 
 Die Fenster- und Ereignisschleife in `src/main.blood` startet pro Wurzel (/Applications, /System/Applications und optional ~/Applications) einen asynchronen Scan mit bp_begin. bp_ready signalisiert Abschluss, bp_result liefert einen separat freizugebenden Snapshot oder NULL bei Fehler. Auch der Auftrag wird mit bp_release freigegeben. Blood kombiniert die lesbaren Ergebnisse und meldet unvollständige Scans.
 
-`src/launcher.blood` verwaltet Suchfeld, Auswahl, Scrollposition, Klicks und Meldungen. Für den sichtbaren Ausschnitt lädt Blood auf dem Hauptthread über bp_pixels pro App 128 × 128 RGBA8-Pixel in sRGB mit geradem Alpha. Bei Fehlschlag erscheint ein Platzhalter. bp_launch startet über bp_open höchstens eine Anfrage gleichzeitig. bp_launch_state meldet 0 während des Starts, 1 bei Erfolg und −1 bei Fehler. Der Launcher bleibt bei Fehler offen. bp_detach verwirft beim Ausblenden die Zuordnung zum ausstehenden Start. Spätere Rückmeldungen dürfen das erneut geöffnete Fenster nicht schließen.
+`src/launcher.blood` verwaltet Suchfeld, Auswahl, Scrollposition, Klicks und Meldungen. Für den sichtbaren Ausschnitt lädt `src/icons.blood` auf dem Hauptthread über bp_tile pro App genau die gezeichneten Pixel in sRGB mit geradem Alpha. Bei Fehlschlag erscheint ein Platzhalter. bp_launch startet über bp_open höchstens eine Anfrage gleichzeitig. bp_launch_state meldet 0 während des Starts, 1 bei Erfolg und −1 bei Fehler. Der Launcher bleibt bei Fehler offen. bp_detach verwirft beim Ausblenden die Zuordnung zum ausstehenden Start. Spätere Rückmeldungen dürfen das erneut geöffnete Fenster nicht schließen.
 
 `src/catalog.blood` bildet getrennte Schlüssel für Bundle-ID (einfache Unicode-Faltung) und ersatzweise exakten Pfad. Bei gleichen Schlüsseln gewinnt der lexikografisch kleinste Pfad. Sortiert wird nach gefaltetem Namen und Schlüssel. Die Suche prüft zuerst die Ausblendliste und liefert Präfixe vor Teiltreffern. Sie berücksichtigt häufige lateinische Akzente und kombinierende Zeichen U+0300 bis U+036F. Vollständige Unicode-Normalisierung und sprachabhängige Sortierung fehlen. Ohne ID ändert ein Umzug den Schlüssel.
 
 `src/catalog_tests.blood` beschreibt vier Tests für Reihenfolge und Dubletten, Ersatzschlüssel, Suche und Ausblenden einschließlich fehlender und erneut installierter Apps. Verborgene Schlüssel leben unabhängig vom Katalog im Speicher. Die Launcher-Tests ergänzen Navigation, leere Ergebnisse und FFI-Ablehnung ungültiger Pfade. Die nativen Fixtures prüfen zusätzlich asynchronen Scan und sichtbare Iconpixel. Fensterdarstellung, Fokus, Eingabemethoden, mehrere Bildschirme, reale Starts und Laufzeiten müssen separat am Mac geprüft werden.
 
+## Index und Speicher
+
+Der erste Scan liest jedes Bundle. Jeder weitere listet nur die Ordner und vergleicht pro Bundle Inode, Änderungszeit und Größe. Gelesen werden nur neue oder geänderte Bundles. Das läuft bei jedem Öffnen im Hintergrund, das Raster steht sofort mit dem letzten Stand. Nur ein anderer bp_digest tauscht den Katalog aus, und nie während Ziehen, Umbenennen, Wischen oder Start. „Neu einlesen“ liest alles erneut, auch Änderungen ohne neue Zeitstempel in den geprüften Teilen.
+
+Der Icon-Cache hält 6 MB, zuletzt genutzte Bilder bleiben. Was gerade zu sehen ist, wird nie verdrängt und darf die Grenze überschreiten. Nachbarseiten lädt BloodPad einzeln in Ruhephasen. Beim Verbergen bleibt nur die erste Seite. 0,5 Sekunden später gibt bp_surfaces die Zeichenflächen frei.
+
+Gemessen am 01.01.2027 auf dem Mac mini (1080p, einfache Auflösung, eigener leerer Benutzerordner, ein Lauf je Stand):
+
+| Wert | 1.0 (3efa2b5) | 1.1 |
+| --- | --- | --- |
+| Speicher sichtbar nach Start | 94,4 MB | 88 MB (mehrere Läufe 87–94) |
+| Speicher verborgen | 68,3 MB | 43 MB (mehrere Läufe 43–47) |
+| Speicher verborgen nach 12 Öffnungen | 66,6 MB | 44 MB |
+| Wieder öffnen bis Fenster sichtbar, Median / Maximum | 153 / 249 ms | 1 / 2 ms |
+
+Speicher ist der physische Footprint. Die Öffnungszeit endet, wenn das Fenster sichtbar gemeldet wird, nicht mit dem ersten Bild oder dem Ende der Animation. Retina-Bildschirme brauchen mehr.
+
 ## Bundle
 
-`./bundle.sh` baut offline für den aktuellen Mac. Es erzeugt alle vier ICNS-Sätze mit sips und iconutil, verpackt die PNGs und das Programm, prüft die Info.plist und signiert und verifiziert `.blood/build/BloodPad.app` ad hoc. Vorgaben sind Version 1.0.0, Build 1 und die lokale Kennung local.bloodpad.launcher. Ein vorhandenes Bundle bleibt im temporären Paketordner als previous.app erhalten. Die reguläre Prüfung enthält diesen Paketierungsschritt nicht. Keine Notarisierung, Installation oder DMG-Erzeugung.
+`./bundle.sh` baut offline für den aktuellen Mac. Es erzeugt alle vier ICNS-Sätze mit sips und iconutil, verpackt die PNGs und das Programm, prüft die Info.plist und signiert und verifiziert `.blood/build/BloodPad.app` ad hoc. Vorgaben sind Version 1.1.0, Build 1 und die lokale Kennung local.bloodpad.launcher. Ein vorhandenes Bundle bleibt im temporären Paketordner als previous.app erhalten. Die reguläre Prüfung enthält diesen Paketierungsschritt nicht. Keine Notarisierung, Installation oder DMG-Erzeugung.
 
 ## Einstellungen und Updates
 
@@ -82,7 +106,7 @@ BloodPad3 speichert Ordner als eigene Schlüssel im Raster und geordnete Mitglie
 
 Eine Seite umfasst alle sichtbaren Zeilen und Spalten. Die Suche beginnt auf der ersten Seite. Beim Aktualisieren oder Bildschirmwechsel bleibt der ausgewählte Treffer nach Möglichkeit sichtbar. Bei mehr als 17 Seiten wandert der Ausschnitt der Seitenpunkte mit der Auswahl.
 
-Die stärkere Scrollachse bestimmt die Richtung, bevor der Einzelimpuls auf 40 Punkte begrenzt wird. Trackpad-Gesten lösen ab 30 Punkten höchstens einen Wechsel aus. Nachlauf zählt nicht zur Bewegung. Ein neuer Gestenbeginn gibt den Wechsel sofort wieder frei, auch wenn dasselbe Ereignis das Ende des Nachlaufs meldet. Ohne Gestenphasen zählt eine Folge von Mausradimpulsen bis zu einer Pause von 180 ms als ein Blättervorgang. Die neue Seite gleitet nach dem Laden der sichtbaren Symbole in 140 ms um 38 Punkte an ihren Platz. Bei reduzierter Bewegung entfällt der Übergang.
+Die stärkere Scrollachse bestimmt die Richtung, bevor der Einzelimpuls auf 40 Punkte begrenzt wird. Das Raster folgt dem Trackpad Punkt für Punkt, an beiden Enden mit Widerstand. Ab 30 Punkten steht höchstens ein Wechsel fest. Zurückziehen vor dem Loslassen hebt ihn auf. Nachlauf zählt nicht zur Bewegung. Ein neuer Gestenbeginn gibt den Wechsel sofort wieder frei, auch wenn dasselbe Ereignis das Ende des Nachlaufs meldet. Ohne Gestenphasen zählt eine Folge von Mausradimpulsen bis zu einer Pause von 180 ms als ein Blättervorgang. Nach dem Loslassen federt die Seite mit der Geschwindigkeit der Hand an ihren Platz, die Punkte wandern mit. Auch Tasten und Punkte starten von der sichtbaren Stelle. Bei reduzierter Bewegung entfällt der Übergang.
 
 `src/paging_tests.blood` speist synthetische `HostEvent`-Werte im Format von Blood 0.0.27 in die Eingabelogik ein. Die Scrolltests durchlaufen `ev.input` mit Gestenphase (Bits 16–18), Nachlaufphase (19–21) und Präzisionsflag (22). Der Tastaturtest prüft die Auswahl beim sofortigen Zurückblättern während des Übergangs. Welche Phasen AppKit auf einem Gerät gemeinsam liefert, bleibt offen.
 
@@ -95,4 +119,4 @@ Die stärkere Scrollachse bestimmt die Richtung, bevor der Einzelimpuls auf 40 P
 | Aktualisieren | Änderungen, leerer Katalog, Auswahl und Rückfall auf letzten Stand bei Fehler werden mit Testeinträgen geprüft. |
 | Updates | Lokale Tests für 1.9 und 1.10, Gleichstand, ältere Versionen, Vorabversion, Entwurf, fehlende Quelle, Fehler und Tagesintervall. Keine Live-Abfrage. |
 | Suche | bp_ticks misst 100 Suchen über 500 lokale Einträge einschließlich Ergebniskopien. bp_measurement schreibt den 95. sortierten Wert nach .blood/build/search.txt. Grenze 50 ms. |
-| Gerät | Offen sind Startzeit, Öffnen unter 200 ms, Speicher nach 30 Öffnungen, Mehrschirmbetrieb, globales Kürzel, VoiceOver, Hell/Dunkel und reduzierte Bewegung. Das Panel hat eine feste dunkle Gestaltung. |
+| Gerät | Offen sind Startzeit, erstes Bild nach dem Öffnen, Speicher nach 30 Öffnungen, Retina, echtes Trackpad-Gefühl, Mehrschirmbetrieb, globales Kürzel, VoiceOver, Hell/Dunkel und reduzierte Bewegung. Das Panel hat eine feste dunkle Gestaltung. |

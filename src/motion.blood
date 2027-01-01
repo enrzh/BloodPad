@@ -1,0 +1,272 @@
+namespace bloodpad
+
+// Everything that moves. Plain state advanced by step_flow once per frame, so every
+// transition can be interrupted, reversed and tested without a window.
+
+/// A tile on the current page: its cell and how far it still is from there, in cells.
+pub struct Spot {
+    key: str
+    x: f32
+    y: f32
+    dx: f32
+    dy: f32
+    grow: f32
+}
+
+pub struct Flow {
+    clock: u64 = 0
+    width: f32 = 960.0
+    height: f32 = 680.0
+    scale: f32 = 1.0
+    // Pages: content offset in page widths. Positive shows the previous page on the left.
+    pan: f32 = 0.0
+    speed: f32 = 0.0
+    held: bool = false
+    raw: f32 = 0.0
+    // The offset of the last drawn frame. Clicks refer to that picture.
+    drawn: f32 = 0.0
+    origin: f32 = 0.0
+    turned: i32 = 0
+    moved: u64 = 0
+    // Panel: 1 is fully open.
+    open: f32 = 1.0
+    shown: bool = true
+    // Folder: 1 is fully open. The sheet outlives the folder while it closes.
+    zoom: f32 = 0.0
+    sheet: std.Vec<App>
+    title: str = ""
+    sheet_first: u64 = 0
+    under: std.Vec<App>
+    under_first: u64 = 0
+    from_x: f32 = 0.5
+    from_y: f32 = 0.5
+    // Tiles of the current page.
+    spots: std.Vec<Spot>
+    mark_first: u64 = 0
+    mark_columns: u64 = 0
+    mark_folder: str = ""
+}
+
+pub fn flow() -> Flow {
+    Flow { sheet: std.Vec.new<App>(), under: std.Vec.new<App>(), spots: std.Vec.new<Spot>() }
+}
+
+const OPEN_NS: f32 = 200000000.0
+const CLOSE_NS: f32 = 150000000.0
+const ZOOM_NS: f32 = 240000000.0
+const PAN_RATE: f32 = 15.0
+const TILE_RATE: f32 = 16.0
+
+priv fn size_of(x: f32) -> f32 { if x < 0.0 { -x } else { x } }
+
+// e^-a for a >= 0, close enough for motion and always between 0 and 1.
+priv fn decay(a: f32) -> f32 { 1.0 / (1.0 + a + 0.48 * a * a + 0.235 * a * a * a) }
+
+/// Fast start, soft landing.
+pub fn ease(t: f32) -> f32 {
+    let u: f32 = 1.0 - ui.clamp01(t)
+    1.0 - u * u * u
+}
+
+/// Pulling past the first or last page moves the content less and less.
+pub fn rubber(x: f32) -> f32 { x * 0.42 / (1.0 + 2.0 * size_of(x)) }
+
+priv fn toward(value: f32, up: bool, step: f32) -> f32 {
+    if up { smaller(1.0, value + step) } else if value > step { value - step } else { 0.0 }
+}
+
+/// Tiles on their way to another cell can't be told apart by their cell yet.
+pub fn tiles_moving(s: Launcher) -> bool {
+    for spot in s.flow.spots { if size_of(spot.dx) > 0.25 || size_of(spot.dy) > 0.25 { return true } }
+    false
+}
+
+pub fn flowing(s: Launcher) -> bool {
+    if s.flow.pan != 0.0 && !s.flow.held { return true }
+    if s.flow.open != (if s.flow.shown { 1.0f32 } else { 0.0f32 }) { return true }
+    if s.flow.zoom != (if s.folder.len > 0 { 1.0f32 } else { 0.0f32 }) { return true }
+    for spot in s.flow.spots { if spot.dx != 0.0 || spot.dy != 0.0 || spot.grow < 1.0 { return true } }
+    false
+}
+
+/// Land everything at once: reduced motion, a hidden panel or a new grid.
+pub fn rest_flow(mut s: Launcher) {
+    s.flow.pan = 0.0
+    s.flow.drawn = 0.0
+    s.flow.speed = 0.0
+    s.flow.open = if s.flow.shown { 1.0 } else { 0.0 }
+    s.flow.zoom = if s.folder.len > 0 { 1.0 } else { 0.0 }
+    if s.folder.len == 0 { drop_sheet(mut s) }
+    place_spots(mut s, false)
+}
+
+priv fn drop_sheet(mut s: Launcher) {
+    s.flow.sheet = std.Vec.new<App>()
+    s.flow.under = std.Vec.new<App>()
+}
+
+pub fn step_flow(mut s: Launcher, now: u64, reduced: bool) {
+    let passed: u64 = if s.flow.clock == 0 || now <= s.flow.clock { 16000000 } else { std.num.min(now - s.flow.clock, 50000000u64) }
+    s.flow.clock = now
+    if reduced { rest_flow(mut s); return }
+    let ns = passed.to_f32()
+    let dt = ns / 1000000000.0
+    s.flow.open = toward(s.flow.open, s.flow.shown, ns / (if s.flow.shown { OPEN_NS } else { CLOSE_NS }))
+    s.flow.zoom = toward(s.flow.zoom, s.folder.len > 0, ns / ZOOM_NS)
+    if s.flow.zoom == 0.0 && s.folder.len == 0 && !s.flow.sheet.is_empty() { drop_sheet(mut s) }
+    if s.flow.pan != 0.0 && !s.flow.held {
+        // A critically damped spring that keeps the speed of the hand but never
+        // swings past the page it is heading for.
+        let before = s.flow.pan
+        let t = (s.flow.speed + PAN_RATE * before) * dt
+        let e = decay(PAN_RATE * dt)
+        s.flow.speed = (s.flow.speed - PAN_RATE * t) * e
+        s.flow.pan = (before + t) * e
+        if s.flow.pan * before <= 0.0 || size_of(s.flow.pan) < 0.0006 { s.flow.pan = 0.0; s.flow.speed = 0.0 }
+    }
+    s.flow.drawn = s.flow.pan
+    place_spots(mut s, true)
+    let keep = decay(TILE_RATE * dt)
+    for i in 0..s.flow.spots.len() {
+        let dx = s.flow.spots[i].dx * keep
+        let dy = s.flow.spots[i].dy * keep
+        let still = size_of(dx) < 0.003 && size_of(dy) < 0.003
+        s.flow.spots[i].dx = if still { 0.0 } else { dx }
+        s.flow.spots[i].dy = if still { 0.0 } else { dy }
+        s.flow.spots[i].grow = smaller(1.0, s.flow.spots[i].grow + dt * 6.0)
+    }
+}
+
+/// What a slot shows. While dragging, the tiles between source and gap move up by one.
+pub fn slot_item(s: Launcher, i: u64) -> u64 {
+    let a = s.drag.source
+    let b = s.drag.gap
+    if !s.drag.active || a == b { return i }
+    if i == b { return a }
+    if a <= i && i < b { return i + 1 }
+    if b < i && i <= a { return i - 1 }
+    i
+}
+
+// Follow the order of the hits. A tile that changed its cell on the same page starts
+// where it was seen last, a new one grows in.
+pub fn place_spots(mut s: Launcher, glide: bool) {
+    if s.page == 2 { return }
+    let start = s.first * s.columns
+    let end = std.num.min(s.hits.len(), start + s.columns * s.lines)
+    let n: u64 = if end > start { end - start } else { 0 }
+    let same = s.flow.mark_first == s.first && s.flow.mark_columns == s.columns && s.flow.mark_folder == s.folder
+    if same && n == s.flow.spots.len() {
+        let changed = false
+        for k in 0..n {
+            if s.flow.spots[k].key != s.hits[slot_item(s, start + k)].key { changed = true; break }
+        }
+        if !changed {
+            if !glide { for k in 0..n { s.flow.spots[k].dx = 0.0; s.flow.spots[k].dy = 0.0; s.flow.spots[k].grow = 1.0 } }
+            carry_spot(mut s, start)
+            return
+        }
+    }
+    let next = std.Vec.new<Spot>()
+    for k in 0..n {
+        let key = s.hits[slot_item(s, start + k)].key.clone()
+        let spot = Spot { key: move key, x: (k % s.columns).to_f32(), y: (k / s.columns).to_f32(), dx: 0.0, dy: 0.0, grow: 1.0 }
+        if same && glide && !s.flow.spots.is_empty() {
+            spot.grow = 0.0
+            for old in s.flow.spots {
+                if old.key == spot.key {
+                    spot.dx = old.x + old.dx - spot.x
+                    spot.dy = old.y + old.dy - spot.y
+                    spot.grow = old.grow
+                    break
+                }
+            }
+        }
+        next.push(move spot)
+    }
+    s.flow.spots = move next
+    s.flow.mark_first = s.first
+    s.flow.mark_columns = s.columns
+    s.flow.mark_folder = s.folder.clone()
+    carry_spot(mut s, start)
+}
+
+// The lifted tile is under the pointer. After the drop it glides from there.
+priv fn carry_spot(mut s: Launcher, start: u64) {
+    if !s.drag.active || s.drag.gap < start || s.drag.gap - start >= s.flow.spots.len() { return }
+    let k = s.drag.gap - start
+    let g = desktop_layout(s, s.flow.width, s.flow.height)
+    s.flow.spots[k].dx = (s.drag.x - (s.flow.width - g.span) * 0.5) / g.pitch - 0.5 - s.flow.spots[k].x
+    s.flow.spots[k].dy = (s.drag.y - g.margin - g.band) / g.row - 0.5 - s.flow.spots[k].y
+}
+
+/// Width of one page: the whole panel, or the tray of an open folder.
+pub fn page_width(s: Launcher, w: f32) -> f32 { if s.folder.len > 0 { w * 0.88 } else { w } }
+
+/// A page change keeps the picture where it is and lets it travel the rest.
+pub fn travel(mut s: Launcher, pages: i32) {
+    let pan = s.flow.pan + pages.to_f32()
+    s.flow.pan = if pan > 3.0 { 3.0 } else if pan < -3.0 { -3.0 } else { pan }
+}
+
+// Move the page with the hand. page_gesture decides about the turn itself.
+pub fn follow(mut s: Launcher, points: f32, began: bool, ended: bool, turned: i32, now: u64) {
+    if began {
+        s.flow.held = true
+        s.flow.origin = s.flow.pan - turned.to_f32()
+        s.flow.raw = 0.0
+        s.flow.turned = 0
+        s.flow.speed = 0.0
+        s.flow.moved = now
+    }
+    if !s.flow.held { return }
+    s.flow.turned += turned
+    let wide = page_width(s, s.flow.width)
+    let step = points / wide
+    s.flow.raw += step
+    if points != 0.0 && now > s.flow.moved + 2000000 {
+        let speed = step * 1000000000.0 / (now - s.flow.moved).to_f32()
+        s.flow.speed = s.flow.speed * 0.4 + speed * 0.6
+        s.flow.moved = now
+    }
+    if ended {
+        s.flow.held = false
+        if now > s.flow.moved + 80000000 { s.flow.speed = 0.0 }
+        let back = s.flow.turned.to_f32()
+        // Brought back before letting go: stay on the page the swipe started from.
+        if s.flow.turned != 0 && (-s.flow.raw * back * wide < 30.0 || s.flow.speed * back > 1.2) {
+            let page = (s.first / s.lines).to_i64() - s.flow.turned.to_i64()
+            if page >= 0 { turn(mut s, page.to_u64()) }
+            s.flow.turned = 0
+        }
+        return
+    }
+    let pan = s.flow.origin + s.flow.raw + s.flow.turned.to_f32()
+    let page = s.first / s.lines
+    let blocked = if pan > 0.0 { page == 0 || s.flow.turned < 0 } else { page + 1 >= page_count(s) || s.flow.turned > 0 }
+    s.flow.pan = if blocked { rubber(pan) } else { pan }
+}
+
+/// Remember what lies under a folder and where its tile is, then open it.
+pub fn enter_folder(mut s: Launcher, key: str) {
+    let g = desktop_layout(s, s.flow.width, s.flow.height)
+    let slot = s.selected - std.num.min(s.selected, s.first * s.columns)
+    let c = (slot % s.columns).to_f32() + 0.5
+    let r = (slot / s.columns).to_f32() + 0.5
+    s.flow.from_x = ui.clamp01(((s.flow.width - g.span) * 0.5 + c * g.pitch) / s.flow.width)
+    s.flow.from_y = ui.clamp01((g.margin + g.band + r * g.row - 11.5) / s.flow.height)
+    s.flow.under_first = s.first
+    s.flow.zoom = 0.0
+    drop_sheet(mut s)
+    s.folder = key.clone()
+    refilter(mut s)
+    s.flow.title = folder_title(s)
+}
+
+/// Typed text outside the name field belongs to the search of the whole grid.
+pub fn type_to_search(mut s: Launcher, kind: u32) -> bool {
+    if s.page != 0 || s.folder.len == 0 || s.naming || s.drag.pressed { return false }
+    if kind != ui.engine.EV_TEXT && kind != ui.engine.EV_PREEDIT && kind != ui.engine.EV_COMMIT { return false }
+    leave_folder(mut s)
+    true
+}
