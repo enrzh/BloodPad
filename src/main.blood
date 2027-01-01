@@ -343,6 +343,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     while !s.quit {
         let changed = s.save || s.check_now || s.checking || s.open_page || s.apply_icon
         sync_preferences(mut s, mut sh)
+        index_titles(mut s)
         if changed || s.checking { scene.invalidate() }
         if s.closing { s.flow.shown = false }
         if s.refresh && !s.loading {

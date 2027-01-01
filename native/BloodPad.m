@@ -99,6 +99,116 @@ NSString *BPDisplayName(NSURL *url, NSDictionary *info, NSArray *languages, NSSt
     return localizedName(url, languages) ?: bundleName(info) ?: stem;
 }
 
+static BOOL isHan(UTF32Char c) {
+    return (c >= 0x3400 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff) ||
+           (c >= 0x20000 && c <= 0x3ffff);
+}
+
+static NSUInteger countCJK(NSString *text, BOOL hanOnly) {
+    NSUInteger count = 0;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        UTF32Char c = [text characterAtIndex:i];
+        if (CFStringIsSurrogateHighCharacter((UniChar)c) && i + 1 < text.length &&
+            CFStringIsSurrogateLowCharacter([text characterAtIndex:i + 1]))
+            c = CFStringGetLongCharacterForSurrogatePair((UniChar)c, [text characterAtIndex:++i]);
+        // Kana and Hangul as well.
+        if (isHan(c) || (!hanOnly && ((c >= 0x3040 && c <= 0x30ff) || (c >= 0xac00 && c <= 0xd7a3)))) count++;
+    }
+    return count;
+}
+
+static NSArray<NSString *> *asciiWords(NSString *text) {
+    NSMutableArray *words = [NSMutableArray array];
+    NSCharacterSet *letters = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789"];
+    for (NSString *word in [text.lowercaseString componentsSeparatedByCharactersInSet:letters.invertedSet])
+        if (word.length) [words addObject:word];
+    return words;
+}
+
+// Lowercase Latin words without tone marks, one per Chinese character.
+static NSArray<NSString *> *latinWords(NSString *text) {
+    NSMutableString *latin = [text mutableCopy];
+    CFStringTransform((__bridge CFMutableStringRef)latin, NULL, kCFStringTransformToLatin, false);
+    CFStringTransform((__bridge CFMutableStringRef)latin, NULL, kCFStringTransformStripCombiningMarks, false);
+    CFStringTransform((__bridge CFMutableStringRef)latin, NULL, kCFStringTransformStripDiacritics, false);
+    return asciiWords(latin);
+}
+
+// The transform reads characters one by one ("yin le"). The tokenizer knows whole words ("yinyue"), and writes
+// u with diaeresis as v, like Chinese keyboards. Its words are split again where the syllables are certain.
+static NSArray<NSString *> *wordReading(NSString *text) {
+    static NSRegularExpression *syllable;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        syllable = [NSRegularExpression regularExpressionWithPattern:
+            @"(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:iao|uai|ai|ei|ao|ou|ia|ie|io|iu|ua|uo|ui|ue|ve|[aeiouv])(?:ng(?![aeiouv])|n(?![aeiouv])|r(?![aeiouv]))?"
+            options:0 error:NULL];
+    });
+    NSMutableArray *words = [NSMutableArray array];
+    CFLocaleRef locale = CFLocaleCreate(NULL, CFSTR("zh-Hans"));
+    CFStringTokenizerRef tokens = CFStringTokenizerCreate(NULL, (__bridge CFStringRef)text,
+        CFRangeMake(0, (CFIndex)text.length), kCFStringTokenizerUnitWordBoundary, locale);
+    while (tokens && CFStringTokenizerAdvanceToNextToken(tokens) != kCFStringTokenizerTokenNone) {
+        CFRange range = CFStringTokenizerGetCurrentTokenRange(tokens);
+        NSString *token = [text substringWithRange:NSMakeRange((NSUInteger)range.location, (NSUInteger)range.length)];
+        NSString *latin = countCJK(token, NO) ? textValue(CFBridgingRelease(
+            CFStringTokenizerCopyCurrentTokenAttribute(tokens, kCFStringTokenizerAttributeLatinTranscription))) : nil;
+        NSArray<NSString *> *read = latinWords(latin ?: token);
+        NSUInteger han = countCJK(token, YES);
+        if (latin && read.count == 1 && han > 1) {
+            NSString *word = read[0];
+            NSMutableArray *parts = [NSMutableArray array];
+            NSUInteger length = 0;
+            for (NSTextCheckingResult *hit in [syllable matchesInString:word options:0 range:NSMakeRange(0, word.length)]) {
+                [parts addObject:[word substringWithRange:hit.range]];
+                length += hit.range.length;
+            }
+            if (parts.count == han && length == word.length) read = parts;
+        }
+        [words addObjectsFromArray:read];
+    }
+    if (tokens) CFRelease(tokens);
+    if (locale) CFRelease(locale);
+    return words;
+}
+
+// What else finds a name: every line is one key and starts with a newline. A Chinese, Japanese or Korean name
+// gives itself without spaces, and its Latin reading from each syllable on, in full and as initials.
+// Other names give nothing, they are searched as they are.
+NSString *BPSearchKeys(NSArray<NSString *> *names) {
+    NSMutableOrderedSet<NSString *> *keys = [NSMutableOrderedSet orderedSet];
+    for (NSString *raw in names) {
+        NSString *name = raw.length > 256 ? [raw substringWithRange:[raw rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 256)]] : raw;
+        if (!countCJK(name, NO)) continue;
+        name = name.precomposedStringWithCanonicalMapping;
+        [keys addObject:[[name componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+            componentsJoinedByString:@""]];
+        NSSet *written = [NSSet setWithArray:asciiWords(name)];
+        for (NSArray<NSString *> *reading in @[latinWords(name), wordReading(name)]) {
+            NSArray<NSString *> *words = [reading subarrayWithRange:NSMakeRange(0, MIN(reading.count, 32u))];
+            NSMutableArray *initials = [NSMutableArray array];
+            // "QQ" stays whole: qqyy.
+            for (NSString *word in words) [initials addObject:[written containsObject:word] ? word : [word substringToIndex:1]];
+            for (NSUInteger i = 0; i < words.count; i++) {
+                NSRange rest = NSMakeRange(i, words.count - i);
+                [keys addObject:[[words subarrayWithRange:rest] componentsJoinedByString:@""]];
+                [keys addObject:[[initials subarrayWithRange:rest] componentsJoinedByString:@""]];
+            }
+        }
+    }
+    return keys.count ? [@"\n" stringByAppendingString:[keys.array componentsJoinedByString:@"\n"]] : @"";
+}
+
+uint64_t bp_keys(const uint8_t *name, size_t length, uint8_t *out, size_t capacity) {
+    @autoreleasepool {
+        if (!name || !length) return 0;
+        NSString *text = [[NSString alloc] initWithBytes:name length:length encoding:NSUTF8StringEncoding];
+        NSData *bytes = text ? [BPSearchKeys(@[text]) dataUsingEncoding:NSUTF8StringEncoding] : nil;
+        if (out && bytes.length && capacity >= bytes.length) memcpy(out, bytes.bytes, bytes.length);
+        return bytes.length;
+    }
+}
+
 @interface BPScanLock : NSObject
 @end
 @implementation BPScanLock
@@ -149,7 +259,15 @@ static id parsedApp(NSURL *url, NSString *appPath) {
         NSString *finder = systemApp ? [NSFileManager.defaultManager displayNameAtPath:appPath] : nil;
         NSString *name = BPDisplayName(url, info, languages, finder);
         NSString *english = localizedName(url, @[@"en"]) ?: bundleName(info) ?: @"";
+        // The Chinese names count in every interface language: WeChat is also 微信.
+        NSMutableArray *names = [NSMutableArray arrayWithObjects:name, url.lastPathComponent.stringByDeletingPathExtension, nil];
+        if (bundleName(info)) [names addObject:bundleName(info)];
+        for (NSString *language in @[@"zh-Hans", @"zh-Hant"]) {
+            NSString *chinese = localizedName(url, @[language]);
+            if (chinese) [names addObject:chinese];
+        }
         row = @{
+            @(BP_KEYS): [BPSearchKeys(names) dataUsingEncoding:NSUTF8StringEncoding],
             @(BP_ENGLISH): [english dataUsingEncoding:NSUTF8StringEncoding],
             @(BP_ID): [identifier dataUsingEncoding:NSUTF8StringEncoding],
             @(BP_PATH): [appPath dataUsingEncoding:NSUTF8StringEncoding],

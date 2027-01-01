@@ -18,8 +18,13 @@ uint64_t bp_count(const BPData *scan);
 uint64_t bp_read(const BPData *scan, uint64_t index, uint32_t field,
                  uint8_t *out, size_t capacity);
 
+// Additional search keys of a name, read like bp_read. Each starts with a newline: a Chinese, Japanese or
+// Korean name without spaces, and its Latin reading from every syllable on (weixin, xin) with initials (wx, x).
+// Zero for other names. Scans hold the same in BP_KEYS, including the Chinese names inside the bundle.
+uint64_t bp_keys(const uint8_t *name, size_t length, uint8_t *out, size_t capacity);
+
 // Main thread. PNG is read as row 0, field BP_PNG of its own snapshot.
-enum { BP_PNG = 3, BP_ENGLISH = 4, BP_STAMP = 5 };
+enum { BP_PNG = 3, BP_ENGLISH = 4, BP_STAMP = 5, BP_KEYS = 6 };
 BPData *bp_icon(const uint8_t *path, size_t length);
 void bp_release(BPData *data);
 
