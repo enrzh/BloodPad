@@ -315,12 +315,13 @@ pub fn settle_command_space(mut s: Launcher, keys: str) needs { MacApps } {
     if s.spotlight_owed && !s.command_space && !s.damaged { release_command_space(mut s, keys) }
 }
 
-/// Spotlight gets its shortcut back only if BloodPad took it.
+/// Spotlight gets its shortcut back only if BloodPad took it. The debt is also settled if the user gave Spotlight
+/// other keys in the meantime (0), but not by a return that did not take effect (-1).
 pub fn release_command_space(mut s: Launcher, keys: str) needs { MacApps } {
     s.command_space_applied = false
     s.space_problem = .None
     if s.spotlight_owed {
-        if MacApps.spotlight(1, std.bytes.of_str(keys)) == 1 { s.spotlight_owed = false }
+        if MacApps.spotlight(1, std.bytes.of_str(keys)) >= 0 { s.spotlight_owed = false }
         else { s.space_problem = .Unrestored }
     }
     s.save = true

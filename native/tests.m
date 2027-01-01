@@ -752,6 +752,7 @@ static void checkUpdateFiles(void) {
 
 extern int BPSpotlightState(NSDictionary *);
 extern NSDictionary *BPSpotlightEdit(NSDictionary *, BOOL);
+extern int32_t BPSpotlightChange(NSString *, int32_t, BOOL (^)(void));
 extern BOOL BPRunHelper(NSString *, NSArray<NSString *> *, double);
 
 static NSDictionary *shortcut(BOOL on, int code, NSUInteger flags) {
@@ -825,6 +826,44 @@ static void checkSpotlight(void) {
     CHECK([fm removeItemAtPath:dir error:NULL]);
 }
 
+// Spotlight gets back only ⌘Space, and only a successful activation counts.
+static void checkSpotlightReturn(void) {
+    NSUInteger cmd = NSEventModifierFlagCommand, alt = NSEventModifierFlagOption;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *file = [NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"plist"]];
+    __block int runs = 0;
+    __block BOOL works = NO;
+    BOOL (^activate)(void) = ^BOOL { runs++; return works; };
+    NSDictionary *(^stored)(void) = ^{ return [NSDictionary dictionaryWithContentsOfFile:file][@"AppleSymbolicHotKeys"][@"64"]; };
+    void (^store)(NSDictionary *) = ^(NSDictionary *entry) {
+        CHECK([@{@"AppleSymbolicHotKeys": @{@"64": entry}} writeToFile:file atomically:YES]);
+    };
+
+    // Written but not activated: the return stays open until the helper has succeeded.
+    store(shortcut(NO, 49, cmd));
+    CHECK(BPSpotlightChange(file, 1, activate) == -1 && runs == 1 && [stored() isEqual:shortcut(YES, 49, cmd)]);
+    CHECK(BPSpotlightChange(file, 1, activate) == -1 && runs == 2);
+    works = YES;
+    CHECK(BPSpotlightChange(file, 1, activate) == 1 && runs == 3 && [stored() isEqual:shortcut(YES, 49, cmd)]);
+    // Reading and switching off what is already off start no helper.
+    CHECK(BPSpotlightChange(file, -1, activate) == 1 && runs == 3);
+    CHECK(BPSpotlightChange(file, 0, activate) == 0 && runs == 4);
+    CHECK(BPSpotlightChange(file, 0, activate) == 0 && runs == 4);
+
+    // Other keys chosen in the meantime, on or off, belong to the user.
+    NSMutableDictionary *button = [shortcut(NO, 49, cmd) mutableCopy];
+    button[@"value"] = @{@"type": @"button", @"parameters": @[@32, @49, @(cmd)]};
+    for (NSDictionary *entry in @[shortcut(NO, 49, alt), shortcut(YES, 49, alt), shortcut(NO, 11, cmd), button]) {
+        store(entry);
+        CHECK(BPSpotlightChange(file, 1, activate) == 0 && [stored() isEqual:entry] && runs == 4);
+    }
+    // macOS writes 32 or 65535 as the character of the same ⌘Space.
+    store(@{@"enabled": @NO, @"value": @{@"type": @"standard", @"parameters": @[@32, @49, @(cmd)]}});
+    CHECK(BPSpotlightChange(file, 1, activate) == 1 && runs == 5 && [stored()[@"enabled"] boolValue]);
+    CHECK([fm removeItemAtPath:file error:NULL]);
+}
+
 int main(void) {
     @autoreleasepool {
         checkSymbols();
@@ -844,6 +883,7 @@ int main(void) {
         checkDailyBeforeStart();
         checkUpdateFiles();
         checkSpotlight();
+        checkSpotlightReturn();
         NSFileManager *fm = NSFileManager.defaultManager;
         NSString *root = [[fm.currentDirectoryPath stringByAppendingPathComponent:@".blood/build"] stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         CHECK([fm createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:NULL]);

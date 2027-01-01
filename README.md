@@ -144,7 +144,7 @@ Settings are written atomically to `~/Library/Application Support/BloodPad/setti
 
 The switch turns off Spotlight's own shortcut (entry 64 of `com.apple.symbolichotkeys`), lets the system helper `activateSettings -u` apply that and registers ⌘Space as a Carbon hotkey. It needs no extra permission. Only the switch of that entry changes, and not at all if Spotlight is already off or on other keys.
 
-Quitting BloodPad does not bring Spotlight's shortcut back; turning the switch off does, if it was on before. **Turn it off before you delete BloodPad**, or switch Spotlight on again under System Settings → Keyboard → Keyboard Shortcuts → Spotlight. If macOS refuses a step, the settings say so and link to that page.
+Quitting BloodPad does not bring Spotlight's shortcut back; turning the switch off does, if it was on before and still is ⌘Space. If you gave Spotlight other keys in the meantime, they stay as they are. **Turn it off before you delete BloodPad**, or switch Spotlight on again under System Settings → Keyboard → Keyboard Shortcuts → Spotlight. If macOS refuses a step, the settings say so and link to that page.
 
 ### Updates
 
@@ -180,7 +180,7 @@ Declared in [`native/BloodPad.h`](native/BloodPad.h). Input paths are absolute U
 | `bp_icon` | Main thread. System icon as PNG in row 0, field 3. NULL on failure. The pixel size is not guaranteed. |
 | `bp_symbol` | Main thread. System symbol as 64 × 64 RGBA8. |
 | `bp_open` | Main thread. 0 rejects without a callback. 1 promises exactly one callback on the main queue; keep the context valid until then. Error text is valid only during the callback. Success does not confirm that the app took focus. |
-| `bp_spotlight` | Main thread. Reads (−1) or switches (0, 1) Spotlight's shortcut. 1 on, 0 off, −1 unreadable or without effect. The real setting only from the app bundle, otherwise a property list at the given path. |
+| `bp_spotlight` | Main thread. Reads (−1) or switches (0, 1) Spotlight's shortcut. 1 Spotlight has ⌘Space, 0 it is off or on other keys, −1 unreadable or without effect. The real setting only from the app bundle, otherwise a property list at the given path. |
 | `bp_keyboard_settings` | Main thread. Opens the keyboard page of System Settings. |
 | `bp_launch`, `bp_launch_state`, `bp_detach` | One launch at a time through `bp_open`. State 0 pending, 1 success, −1 failure. `bp_detach` forgets the pending result without cancelling the launch. |
 | `bp_panel`, `bp_event`, `bp_previous`, `bp_active`, `bp_front` | Panel events in order, whether BloodPad is active, and the process IDs used to hand focus back. `bp_panel` also adds **Settings…** (⌘,) and, if Sparkle is in the bundle, **Check for Updates…** to the app menu. No global key monitors. |

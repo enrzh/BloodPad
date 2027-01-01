@@ -576,22 +576,34 @@ BPData *bp_load(const uint8_t *location, size_t length) {
 // Spotlight's own shortcut. Without an entry macOS uses ⌘Space, switched on.
 static NSString *const symbolicKeys = @"AppleSymbolicHotKeys";
 
-// 1 Spotlight has ⌘Space, 0 it is off or on other keys, -1 not understood.
-int BPSpotlightState(NSDictionary *keys) {
+// 1 the shortcut is ⌘Space, switched on or not, 0 it has other keys, -1 not understood.
+static int spotlightBinding(NSDictionary *keys) {
     if (keys && ![keys isKindOfClass:NSDictionary.class]) return -1;
     NSDictionary *entry = keys[@"64"];
     if (!entry) return 1;
     if (![entry isKindOfClass:NSDictionary.class]) return -1;
-    if (entry[@"enabled"] && !flag(entry[@"enabled"])) return 0;
     NSDictionary *value = entry[@"value"];
+    // Mouse buttons are stored under another type.
+    if ([value isKindOfClass:NSDictionary.class] && value[@"type"] && ![value[@"type"] isEqual:@"standard"]) return 0;
     NSArray *parts = [value isKindOfClass:NSDictionary.class] ? value[@"parameters"] : nil;
     if (!parts) return 1;
-    // Character, key code, modifiers.
+    // Character, key code, modifiers. macOS stores 32 or 65535 as the character of the same ⌘Space.
     if (![parts isKindOfClass:NSArray.class] || parts.count < 3 ||
         ![parts[1] isKindOfClass:NSNumber.class] || ![parts[2] isKindOfClass:NSNumber.class]) return -1;
     NSUInteger mask = NSEventModifierFlagCommand | NSEventModifierFlagControl |
         NSEventModifierFlagOption | NSEventModifierFlagShift;
     return [parts[1] integerValue] == 49 && ([parts[2] unsignedIntegerValue] & mask) == NSEventModifierFlagCommand;
+}
+
+static BOOL spotlightOn(NSDictionary *keys) {
+    id enabled = [keys[@"64"] objectForKey:@"enabled"];
+    return !enabled || flag(enabled);
+}
+
+// 1 Spotlight has ⌘Space, 0 it is off or on other keys, -1 not understood.
+int BPSpotlightState(NSDictionary *keys) {
+    int binding = spotlightBinding(keys);
+    return binding == 1 ? spotlightOn(keys) : binding;
 }
 
 // Changes nothing but the switch of entry 64.
@@ -646,23 +658,36 @@ static BOOL writeKeys(NSString *file, NSDictionary *keys) {
     return [all writeToURL:url error:NULL];
 }
 
+// A nil file is the real setting. Tests pass a file and their own activation.
+int32_t BPSpotlightChange(NSString *file, int32_t change, BOOL (^activate)(void)) {
+    @autoreleasepool {
+        BOOL readable;
+        NSDictionary *keys = readKeys(file, &readable);
+        int state = readable ? BPSpotlightState(keys) : -1;
+        if (state < 0 || change < 0 || (change == 0 && state == 0)) return state;
+        // Other keys were chosen in the meantime. They belong to the user, on or off.
+        if (change && spotlightBinding(keys) != 1) return 0;
+        if (change == 0 || state == 0) {
+            NSDictionary *wanted = BPSpotlightEdit(keys, change != 0);
+            if (!writeKeys(file, wanted)) return -1;
+            // A managed setting can win over what was written.
+            if (![readKeys(file, &readable)[@"64"] isEqual:wanted[@"64"]]) return -1;
+        }
+        // Also if ⌘Space was already stored as on: an earlier activation may have failed.
+        if (!activate()) return -1;
+        return change != 0;
+    }
+}
+
 int32_t bp_spotlight(int32_t change, const uint8_t *location, size_t length) {
     @autoreleasepool {
         NSString *file = length ? absolutePath(location, length) : nil;
         // Tests and bare binaries never get at the real shortcuts.
         if (!file && (length || ![NSBundle.mainBundle.bundleIdentifier isEqual:@"local.bloodpad.launcher"])) return -1;
-        BOOL readable;
-        NSDictionary *keys = readKeys(file, &readable);
-        int state = readable ? BPSpotlightState(keys) : -1;
-        if (state < 0 || change < 0 || (change == 0 && state == 0)) return state;
-        NSDictionary *wanted = BPSpotlightEdit(keys, change != 0);
-        if (change && (state == 1 || flag(keys[@"64"][@"enabled"]))) return 1;
-        if (!writeKeys(file, wanted)) return -1;
-        // A managed setting can win over what was written.
-        if (![readKeys(file, &readable)[@"64"] isEqual:wanted[@"64"]]) return -1;
-        if (!file && !BPRunHelper(@"/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings",
-            @[@"-u"], 3)) return -1;
-        return change != 0;
+        return BPSpotlightChange(file, change, ^BOOL {
+            return file || BPRunHelper(
+                @"/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings", @[@"-u"], 3);
+        });
     }
 }
 
