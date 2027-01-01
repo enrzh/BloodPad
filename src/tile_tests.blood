@@ -65,7 +65,9 @@ test "the frame keeps its distance to picture and title on all four sides, in ev
                     let right = art.x + art.w - margin
                     let bottom = art.y + art.h - margin
                     assert same(art.y + margin - f.y, g.pad) && same(art.w, g.icon) && same(art.h, g.icon)
-                    assert g.pad >= FRAME_PAD - 0.01 && left - f.x >= g.pad - 0.01
+                    assert g.pad >= FRAME_PAD - 0.01
+                    // One centre for both corners. Only a whole title that no such frame can hold widens it, see below.
+                    if !mode.0 || mode.1 != ALL_LINES { assert same(left - f.x, g.pad) && same(f.x + f.w - right, g.pad) }
                     assert same(left - f.x, f.x + f.w - right)
                     if scene.rect_of(id.child("name")) is .Some(name) {
                         assert mode.0
@@ -390,10 +392,16 @@ test "the corners of frame, picture, folder and tray are concentric in every mod
                     let inner = drawn_radius(scene, if inside { slot.child("missing") } else { slot.child("folder") })
                     assert same(inner, g.body * ICON_CORNER) && same(outer, inner + padding)
                     assert outer <= smaller(f.w, f.h) * 0.5
-                    // Off the picture the band is as wide across the corner as above it, and as at the sides where the cell allows it.
+                    // The band is as wide at the sides as above the picture, and across the corner.
                     let middle = padding * 1.41421356 + cut(inner, g.body) - cut(outer, smaller(f.w, f.h))
-                    if !mode.0 { assert same(f.w - g.body, 2.0 * padding) }
-                    if same(f.w - g.body, 2.0 * padding) { assert middle > padding * 0.85 && middle < padding * 1.12 }
+                    if mode.0 && mode.1 == ALL_LINES { assert f.w - g.body >= 2.0 * padding - 0.02 }
+                    else {
+                        let left = art.x + (art.w - g.body) * 0.5 - f.x
+                        assert same(left, padding) && same(f.w - g.body - left, padding)
+                        // The centres of both arcs, from the corner of the frame.
+                        assert same(outer, left + inner) && same(outer, padding + inner)
+                        assert middle > padding * 0.85 && middle < padding * 1.12
+                    }
                     if inside {
                         let tray = drawn_radius(scene, ui.key("pad").child("sheet").child("tray"))
                         assert same(tray, outer + TRAY_PAD + 2.0)
@@ -407,7 +415,7 @@ test "the corners of frame, picture, folder and tray are concentric in every mod
 test "at 1920 by 1080 the default grid has one band around the picture, above and at the sides" {
     for mode in [(false, 1u32), (true, 1u32), (true, 2u32)] {
         let g = desktop_layout(tiles(1920.0, 1080.0, mode, false), 1920.0, 1080.0)
-        assert g.icon == 128.0 && (mode.1 == 2 || same((g.wide - g.body) * 0.5, g.pad))
+        assert g.icon == 128.0 && same((g.wide - g.body) * 0.5, g.pad)
         assert same(g.corner, 128.0 * BODY * ICON_CORNER + g.pad)
     }
 }
@@ -455,9 +463,21 @@ test "a name changes the frame only if whole titles are shown" {
         for i in 0..s.apps.len() { s.apps[i].name = "TV" }
         s.groups[0].title = "TV"
         let after = desktop_layout(s, 1440.0, 900.0)
-        assert after.wide == before.wide
-        if !mode.0 || mode.1 != ALL_LINES { assert after.high == before.high && after.corner == before.corner && after.icon == before.icon }
+        if !mode.0 || mode.1 != ALL_LINES { assert after.wide == before.wide && after.high == before.high && after.corner == before.corner && after.icon == before.icon }
     }
     // The longest common German name needs no second line in the default grid of a full HD screen.
     assert title_width("Systemeinstellungen") <= desktop_layout(tiles(1920.0, 1080.0, (true, 1), false), 1920.0, 1080.0).label
+}
+
+test "whole titles keep the frame concentric too, unless no such frame can hold them" {
+    for (w, h) in [(1280.0f32, 800.0f32), (1440.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+        for inside in [false, true] {
+            let s = tiles(w, h, (true, ALL_LINES), inside)
+            s.groups[0].title = "Dienstprogramme"
+            for i in 0..s.apps.len() { s.apps[i].name = if i % 2 == 0 { "TV" } else { "Systemeinstellungen" } }
+            let g = desktop_layout(s, w, h)
+            assert same((g.wide - g.body) * 0.5, g.pad) && same(g.corner, g.body * ICON_CORNER + g.pad)
+            for line in wrap_title("Systemeinstellungen", g.label, g.titles) { assert title_width(line) <= g.label }
+        }
+    }
 }
