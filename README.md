@@ -143,7 +143,7 @@ Settings are written atomically to `~/Library/Application Support/BloodPad/setti
 BloodPad uses [Sparkle 2](https://sparkle-project.org). Versions up to 1.2.1 do not contain it and need one last manual download.
 
 - **Feed.** Sparkle reads `https://enrzh.github.io/BloodPad/appcast.xml`, which is [`docs/appcast.xml`](docs/appcast.xml) served by GitHub Pages from `/docs` on `main`. It is fetched about once a day and whenever you ask. No system profile is sent.
-- **Your choice.** Nothing is downloaded or installed until you confirm it in the update dialog. An update found while you use BloodPad normally waits behind the panel.
+- **Your choice.** Nothing is downloaded or installed until you confirm it in the update dialog. The daily check never interrupts you: it puts a badge on the Dock icon, and the dialog opens when you choose **Check for Updates…**.
 - **Settings.** **Check Now** under About & Updates asks the same feed without a dialog. **Check for updates daily** there refreshes only that line; it does not turn off Sparkle's own daily check. To do that, run `defaults write local.bloodpad.launcher SUEnableAutomaticChecks -bool false`.
 - **Signatures.** Every update must carry an EdDSA signature matching `SUPublicEDKey` in `Info.plist`. The private key exists only in the maintainer's macOS Keychain.
 - **Ad-hoc signing.** BloodPad has no Developer ID, so the EdDSA signature is the only proof of origin for an update. macOS may ask for permission to let BloodPad manage apps when it replaces itself, and privacy permissions may have to be granted again.

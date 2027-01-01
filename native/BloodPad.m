@@ -586,7 +586,8 @@ static BPData *feedRow(NSString *state, NSString *tag, NSString *notes) {
 // Hides the panel. It floats above normal windows and would cover the update dialog.
 @property(nonatomic, copy) void (^stepAside)(void);
 @property(nonatomic, copy) NSString *found;
-@property(nonatomic) BOOL focused;
+// Found by the daily check and not shown yet.
+@property(nonatomic, copy) NSString *waiting;
 @end
 @implementation BPUpdates
 - (void)check:(id)sender {
@@ -596,6 +597,7 @@ static BPData *feedRow(NSString *state, NSString *tag, NSString *notes) {
 - (BOOL)validateMenuItem:(NSMenuItem *)item { return self.controller.updater.canCheckForUpdates; }
 // For the settings: looks for a version without showing a dialog.
 - (void)probe {
+    if (self.waiting) { feedResult = feedRow(@"stable", self.waiting, @""); return; }
     if (self.controller.updater.sessionInProgress) { feedResult = feedRow(@"timeout", @"", @""); return; }
     self.found = nil;
     fetching = YES;
@@ -610,14 +612,19 @@ static BPData *feedRow(NSString *state, NSString *tag, NSString *notes) {
     if (self.found || !error || error.code == 1001) feedResult = feedRow(@"stable", self.found ?: own, @"");
     else feedResult = feedRow(@"offline", @"", @"");
 }
-- (BOOL)standardUserDriverShouldHandleShowingScheduledUpdate:(id)update andInImmediateFocus:(BOOL)focus {
-    self.focused = focus;
-    return YES;
-}
-// A scheduled find without focus waits behind the panel and never interrupts typing.
+// BloodPad is active only while its panel is up. Sparkle would open the dialog behind it and take
+// the keyboard, so a daily find only marks the Dock icon and waits for check:.
+- (BOOL)supportsGentleScheduledUpdateReminders { return YES; }
+- (BOOL)standardUserDriverShouldHandleShowingScheduledUpdate:(id)update andInImmediateFocus:(BOOL)focus { return NO; }
 - (void)standardUserDriverWillHandleShowingUpdate:(BOOL)handles forUpdate:(id)update state:(id)state {
-    if ((self.focused || flag([state valueForKey:@"userInitiated"])) && self.stepAside) self.stepAside();
-    self.focused = NO;
+    if (handles) { if (self.stepAside) self.stepAside(); return; }
+    self.waiting = textValue([update valueForKey:@"displayVersionString"]);
+    NSApp.dockTile.badgeLabel = @"1";
+}
+- (void)standardUserDriverDidReceiveUserAttentionForUpdate:(id)update { NSApp.dockTile.badgeLabel = nil; }
+- (void)standardUserDriverWillFinishUpdateSession {
+    self.waiting = nil;
+    NSApp.dockTile.badgeLabel = nil;
 }
 @end
 

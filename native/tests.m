@@ -503,6 +503,8 @@ static void checkSettingsItem(void) {
 - (void)probe;
 - (void)updater:(id)updater didFindValidUpdate:(id)item;
 - (void)updater:(id)updater didFinishUpdateCycleForUpdateCheck:(NSInteger)kind error:(NSError *)error;
+- (BOOL)supportsGentleScheduledUpdateReminders;
+- (void)standardUserDriverWillFinishUpdateSession;
 - (BOOL)standardUserDriverShouldHandleShowingScheduledUpdate:(id)update andInImmediateFocus:(BOOL)focus;
 - (void)standardUserDriverWillHandleShowingUpdate:(BOOL)handles forUpdate:(id)update state:(id)state;
 @end
@@ -564,15 +566,26 @@ static void checkUpdatesItem(void) {
     [menu update];
     CHECK(!item.enabled);
 
-    // A scheduled find covers nothing unless it takes the focus.
+    // A daily find never opens a dialog or hides the panel. It waits, and the settings name it.
     [sparkle.log removeAllObjects];
-    CHECK([updates standardUserDriverShouldHandleShowingScheduledUpdate:nil andInImmediateFocus:NO]);
-    [updates standardUserDriverWillHandleShowingUpdate:YES forUpdate:nil state:@{@"userInitiated":@NO}];
+    CHECK([updates supportsGentleScheduledUpdateReminders]);
+    CHECK(![updates standardUserDriverShouldHandleShowingScheduledUpdate:nil andInImmediateFocus:NO]);
+    CHECK(![updates standardUserDriverShouldHandleShowingScheduledUpdate:nil andInImmediateFocus:YES]);
+    NSDictionary *daily = @{@"displayVersionString":@"9.2.0"};
+    sparkle.sessionInProgress = YES;
+    [updates standardUserDriverWillHandleShowingUpdate:NO forUpdate:daily state:@{@"userInitiated":@NO}];
+    [updates probe];
+    BPData *waiting = bp_checked();
+    CHECK(waiting && [readText(waiting, 0, 0) isEqual:@"stable"] && [readText(waiting, 0, 1) isEqual:@"9.2.0"]);
+    bp_release(waiting);
     CHECK(sparkle.log.count == 0);
-    CHECK([updates standardUserDriverShouldHandleShowingScheduledUpdate:nil andInImmediateFocus:YES]);
-    [updates standardUserDriverWillHandleShowingUpdate:YES forUpdate:nil state:@{@"userInitiated":@NO}];
-    [updates standardUserDriverWillHandleShowingUpdate:YES forUpdate:nil state:@{@"userInitiated":@YES}];
-    CHECK(([sparkle.log isEqual:@[@"hide", @"hide"]]));
+    [updates check:nil];
+    CHECK(([sparkle.log isEqual:@[@"hide", @"dialog"]]));
+    [updates standardUserDriverWillFinishUpdateSession];
+    sparkle.sessionInProgress = NO;
+    // The panel may be back when the answer to an own request arrives.
+    [updates standardUserDriverWillHandleShowingUpdate:YES forUpdate:daily state:@{@"userInitiated":@YES}];
+    CHECK(([sparkle.log isEqual:@[@"hide", @"dialog", @"hide"]]));
 
     // The settings ask without a dialog and get exactly one answer.
     [sparkle.log removeAllObjects];
