@@ -93,6 +93,8 @@ pub fn rename_folder(mut s: Launcher, value: str) {
     for i in 0..s.groups.len() {
         if s.groups[i].key == s.folder { s.groups[i].title = value.clone() }
     }
+    // A longer title can need more lines and so smaller pictures.
+    s.dirty = true
 }
 
 pub fn group_drop(mut s: Launcher) {

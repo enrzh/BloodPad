@@ -1,0 +1,115 @@
+namespace bloodpad
+
+// Titles below the tiles. The layout needs their size outside of a frame as well, for drags and for the
+// pictures to load, so the width comes from a table and not from the text system. Too wide is harmless,
+// too narrow would cut a title: every value is rounded up.
+
+/// Height of one line, 13 pt medium.
+pub const TITLE_LINE: f32 = 16.0
+/// Lines of `title_lines` that stand for the whole title.
+pub const ALL_LINES: u32 = 0
+
+// Space to ~ in tenths of a point.
+const ADVANCES: [u8; 95] = [
+    35, 42, 66, 84, 84, 125, 94, 41, 52, 52, 62, 84, 41, 62, 41, 41, 84, 62, 80, 83, 85, 82, 85, 75, 85, 85, 41, 41, 84, 84, 84, 69,
+    120, 90, 87, 94, 95, 78, 75, 97, 98, 37, 73, 88, 75, 115, 97, 101, 84, 101, 87, 84, 83, 97, 90, 128, 90, 87, 86, 52, 41, 52, 84, 78,
+    65, 73, 81, 74, 81, 75, 49, 81, 78, 34, 34, 73, 35, 116, 78, 78, 81, 81, 52, 70, 49, 78, 72, 104, 71, 73, 71, 52, 35, 52, 84
+]
+
+// Zero for marks that belong to the character before them.
+priv fn advance(c: u32) -> f32 {
+    if c < 32 { return 0.0 }
+    if c < 127 { return ADVANCES[(c - 32).to_u64()].to_f32() * 0.1 }
+    if (c >= 0x300 && c < 0x370) || (c >= 0x200b && c < 0x2010) || (c >= 0xfe00 && c < 0xfe10) { return 0.0 }
+    if c == 0xc4 || c == 0xe4 || c == 0xfc || c == 0xf6 || c == 0xdf { return if c == 0xc4 { 9.0 } else { 8.7 } }
+    if c == 0xd6 || c == 0xdc { return 10.1 }
+    if c < 0x152 { return 12.7 }
+    if c < 0x180 { return 14.7 }
+    if c < 0x250 { return 18.2 }
+    if c >= 0x1f000 { return 19.0 }
+    14.0
+}
+
+// Chinese, Japanese and Korean break between any two characters.
+priv fn ideograph(c: u32) -> bool { c >= 0x2e80 && c < 0xfb00 || c >= 0x20000 && c < 0x40000 }
+
+priv fn flag(c: u32) -> bool { c >= 0x1f1e6 && c <= 0x1f1ff }
+
+// Whether character i is seen as one with the character before it: marks, skin tones, joined emoji and flags.
+priv fn joined(chars: [u32], i: u64) -> bool {
+    if i == 0 || i >= chars.len() { return false }
+    let c = chars[i]
+    if advance(c) == 0.0 || (c >= 0x1f3fb && c <= 0x1f3ff) || chars[i - 1] == 0x200d { return true }
+    if !flag(c) { return false }
+    // Flags are pairs of letters.
+    let before: u64 = 0
+    while before < i && flag(chars[i - 1 - before]) { before += 1 }
+    before % 2 == 1
+}
+
+/// At least the width of a title in one line.
+pub fn title_width(text: str) -> f32 {
+    let w: f32 = 1.0
+    for c: u32 in text.chars() { w += advance(c) }
+    w
+}
+
+/// The lines of a title, broken at spaces, after hyphens and, if a word is too long, inside it.
+/// The last of `most` lines takes the whole rest, which the text system then ends with "…". 0 is no limit.
+pub fn wrap_title(text: str, width: f32, most: u32) -> std.Vec<str> {
+    let chars = std.Vec.new<u32>()
+    for c: u32 in text.chars() { chars.push(c) }
+    let lines = std.Vec.new<str>()
+    let from: u64 = 0
+    while from < chars.len() {
+        if chars[from] == 32 { from += 1; continue }
+        let end = chars.len()
+        if most == 0 || lines.len() + 1 < most.to_u64() {
+            let w: f32 = 1.0
+            let cut: u64 = from
+            for i in from..chars.len() {
+                let c = chars[i]
+                if i > from && ideograph(c) { cut = i }
+                w += advance(c)
+                if c == 32 { cut = i + 1; continue }
+                if w > width && i > from {
+                    end = if cut > from { cut } else { i }
+                    break
+                }
+                if c == 45 || ideograph(c) { cut = i + 1 }
+            }
+            // What is seen as one character stays together, in the next line or, alone in its line, in this one.
+            let whole = end
+            while whole > from && joined(chars, whole) { whole -= 1 }
+            if whole > from { end = whole } else { while joined(chars, end) { end += 1 } }
+        }
+        let stop = end
+        while stop > from && chars[stop - 1] == 32 { stop -= 1 }
+        let line: str = ""
+        for i in from..stop { line.push_char(std.text.Char(chars[i])) }
+        lines.push(move line)
+        from = end
+    }
+    lines
+}
+
+/// How many lines every tile keeps free. For whole titles that is the longest one BloodPad can show, and the
+/// same in the grid, a search and a folder, so the pictures never change their size in between.
+pub fn title_rows(s: Launcher, width: f32) -> u32 {
+    if !s.show_titles { return 0 }
+    if s.title_lines != ALL_LINES { return s.title_lines }
+    let most: u32 = 1
+    for row in s.apps {
+        if title_width(row.name) <= width { continue }
+        let n = wrap_title(row.name, width, 0).len().to_u32()
+        if n <= most { continue }
+        let hidden = false
+        for other in s.hidden { if other.key == row.key { hidden = true; break } }
+        if !hidden { most = n }
+    }
+    for group in s.groups {
+        // A folder without visible apps is not in the grid.
+        if title_width(group.title) > width && !members(s, group.key).is_empty() { most = std.num.max(most, wrap_title(group.title, width, 0).len().to_u32()) }
+    }
+    most
+}

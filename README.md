@@ -74,6 +74,7 @@ open .blood/build/BloodPad.app
 | Check for a new version | Choose **BloodPad → Check for Updates…** in the menu bar, or Settings → About & Updates |
 | Open BloodPad with ⌘Space | Settings → General → Replace Spotlight (⌘Space). Press it again to close |
 | Hide the gear | Settings → Appearance → Hide Settings button |
+| Hide app titles or give them more lines | Settings → Appearance → Show app titles, with 1 line, 2 lines or All lines |
 | Go back one step | Press Escape |
 | Quit | Settings → General → Quit |
 
@@ -112,6 +113,7 @@ Project rules are in [LEITPLANKEN.md](LEITPLANKEN.md) and the original brief is 
 | --- | --- |
 | `src/main.blood` | Window and event loop, background scans |
 | `src/desktop.blood` | Grid, toolbar and page dots |
+| `src/labels.blood` | Width and line breaks of app and folder titles |
 | `src/launcher.blood` | Search field, selection, clicks and messages |
 | `src/catalog.blood` | App list, duplicates, sorting and search ranking |
 | `src/icons.blood` | Icon loading and cache |
@@ -136,6 +138,7 @@ Settings are written atomically to `~/Library/Application Support/BloodPad/setti
 
 - `BloodPad1` is the basic format, `BloodPad2` adds the app order and `BloodPad3` adds folders. All three remain readable, but older versions of BloodPad may not read newer formats.
 - A hidden settings button is stored as the extension record `settings-button`, `v1`, `hidden`. Without it the button is shown.
+- Hidden titles are stored as `titles`, `v1`, `hidden`, and their lines as `title-lines`, `v1`, `2` or `all`. Without these records titles are shown in one line.
 - ⌘Space is stored as `command-space`, `v1`, `on`. While BloodPad owes Spotlight its shortcut, there is also `spotlight-shortcut`, `v1`, `restore`.
 - Missing apps and unknown extension records are preserved.
 - If the file is damaged or has an unknown version, BloodPad shows a warning and does not overwrite it. Back it up before repairing it by hand.

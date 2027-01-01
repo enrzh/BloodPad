@@ -80,6 +80,8 @@ pub fn encode_settings(s: Launcher) -> std.ffi.Ptr<()> needs { MacApps } {
     }
     if s.solid { record(data, "icon-style", "v1", "solid") }
     if s.hide_settings_button { record(data, "settings-button", "v1", "hidden") }
+    if !s.show_titles { record(data, "titles", "v1", "hidden") }
+    if s.title_lines != 1 { record(data, "title-lines", "v1", if s.title_lines == 2 { "2" } else { "all" }) }
     if s.command_space { record(data, "command-space", "v1", "on") }
     if s.spotlight_owed { record(data, "spotlight-shortcut", "v1", "restore") }
     for extra in s.extensions { record(data, extra.tag, extra.field, extra.value) }
@@ -107,6 +109,8 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
     let order = std.Vec.new<str>()
     let solid = false
     let hide_settings_button = false
+    let show_titles = true
+    let title_lines: u32 = 1
     let command_space = false
     let spotlight_owed = false
     let extras = std.Vec.new<ExtraRecord>()
@@ -121,6 +125,10 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
                 solid = true
             } else if tag == "settings-button" && middle == "v1" && value == "hidden" {
                 hide_settings_button = true
+            } else if tag == "titles" && middle == "v1" && value == "hidden" {
+                show_titles = false
+            } else if tag == "title-lines" && middle == "v1" && (value == "2" || value == "all") {
+                title_lines = if value == "2" { 2 } else { ALL_LINES }
             } else if tag == "command-space" && middle == "v1" && value == "on" {
                 command_space = true
             } else if tag == "spotlight-shortcut" && middle == "v1" && value == "restore" {
@@ -169,6 +177,8 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
     for group in groups { if group.members.len() < 2 { return false } }
     s.solid = solid
     s.hide_settings_button = hide_settings_button
+    s.show_titles = show_titles
+    s.title_lines = title_lines
     s.command_space = command_space
     s.spotlight_owed = spotlight_owed
     s.extensions = move extras

@@ -19,6 +19,8 @@ pub enum Action {
     Refresh
     ToggleRefresh
     ToggleSettingsButton
+    ToggleTitles
+    TitleLines { count: u32 }
     Icon { style: u32 }
     Shortcut { choice: u32 }
     ToggleCommandSpace
@@ -69,6 +71,9 @@ pub struct Launcher {
     page: u32 = 0
     refresh_button: bool = true
     hide_settings_button: bool = false
+    // Titles below apps and folders, and how many lines they may take. 0 is the whole title.
+    show_titles: bool = true
+    title_lines: u32 = 1
     classic: bool = false
     solid: bool = false
     badges: std.Vec<ui.ImageId>
@@ -402,6 +407,14 @@ impl ui.App<Action> for Launcher {
             .Refresh => { if !s.loading { s.refresh = true } }
             .ToggleRefresh => { s.refresh_button = !s.refresh_button; s.save = true }
             .ToggleSettingsButton => { s.hide_settings_button = !s.hide_settings_button; s.save = true }
+            // The pictures take the room the titles leave, so they are loaded again in the new size.
+            .ToggleTitles => { s.show_titles = !s.show_titles; s.save = true; s.dirty = true }
+            .TitleLines { count } => {
+                if count > 2 { return }
+                s.title_lines = count
+                s.save = true
+                s.dirty = true
+            }
             .Icon { style } => {
                 // Picking the same icon again retries a failed save.
                 if style > 3 || (style == icon_style(s) && !s.write_error) { return }

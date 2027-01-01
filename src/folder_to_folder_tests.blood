@@ -90,8 +90,9 @@ priv fn same_keys(a: [str], b: [str]) -> bool {
 test "the folder closes just beside its tray, on every side" {
     let s = two_folders(3, 2)
     let g = desktop_layout(s, 1000.0, 600.0)
-    let top = g.margin + g.band
-    let bottom = top + g.row * 2.0
+    // The tray reaches past its rows, so that a selected tile never touches the rim.
+    let top = g.margin + g.band - TRAY_PAD
+    let bottom = g.margin + g.band + g.row * 2.0 + TRAY_PAD
     for p in 0..4u64 {
         let t = s.clone()
         let u = s.clone()

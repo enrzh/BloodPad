@@ -292,7 +292,7 @@ pub fn enter_folder(mut s: Launcher, key: str) {
     let c = (slot % s.columns).to_f32() + 0.5
     let r = (slot / s.columns).to_f32() + 0.5
     s.flow.from_x = ui.clamp01(((s.flow.width - g.span) * 0.5 + c * g.pitch) / s.flow.width)
-    s.flow.from_y = ui.clamp01((g.margin + g.band + r * g.row - 11.5) / s.flow.height)
+    s.flow.from_y = ui.clamp01((g.margin + g.band + r * g.row - g.lift) / s.flow.height)
     s.flow.under_first = s.first
     s.flow.zoom = 0.0
     drop_sheet(mut s)

@@ -104,15 +104,15 @@ priv fn button_row(mut v: ui.View<Action>, id: str, name: str, help: str, text: 
     }
 }
 
-priv fn segment(mut v: ui.View<Action>, id: str, text: str, active: bool, choice: u32) {
+priv fn segment(mut v: ui.View<Action>, id: str, text: str, active: bool, width: f32, action: Action) {
     let bg = v.style(ui.Style { radius: 5.0, bg: .Some(white(if active { 0.16 } else { 0.0 })),
         pressed_bg: .Some(white(if active { 0.24 } else { 0.06 })) })
     let ink = v.style(ui.Style { color: .Some(white(0.92)),
         font: ui.Font { size_pt: 13.0, align: .Center, face: if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR } } })
-    v.row(id, ui.Box { w: .Fixed(56.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: bg }) { mut v =>
-        v.text_box("value", text, .Fixed(56.0), .Fixed(18.0), ink)
+    v.row(id, ui.Box { w: .Fixed(width), h: .Fixed(20.0), align: .Center, justify: .Center, style: bg }) { mut v =>
+        v.text_box("value", text, .Fixed(width), .Fixed(18.0), ink)
     }
-    v.on_click(.Shortcut { choice: choice })
+    v.on_click(action.clone())
     v.describe_click_label(text)
     v.describe_radio(active)
 }
@@ -122,10 +122,38 @@ priv fn shortcut_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, ink
     v.row("keys", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
         if g.body >= 300.0 { labels(mut v, say(s, "BloodPad öffnen"), "", inks) }
         v.row("segments", ui.Box { w: .Fixed(172.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: well }) { mut v =>
-            segment(mut v, "none", say(s, "Aus"), s.hotkey == 0, 0)
-            segment(mut v, "b", "⌃⌥B", s.hotkey == 1, 1)
-            segment(mut v, "p", "⌃⌥P", s.hotkey == 2, 2)
+            segment(mut v, "none", say(s, "Aus"), s.hotkey == 0, 56.0, .Shortcut { choice: 0 })
+            segment(mut v, "b", "⌃⌥B", s.hotkey == 1, 56.0, .Shortcut { choice: 1 })
+            segment(mut v, "p", "⌃⌥P", s.hotkey == 2, 56.0, .Shortcut { choice: 2 })
         }
+    }
+}
+
+// The switch and the number of lines share a row, so that the category needs no scrolling at full size.
+// A narrow form puts the lines below.
+priv fn title_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: Inks) {
+    let beside = g.body >= 400.0
+    v.row("titles", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
+        labels(mut v, say(s, "App-Titel anzeigen"), "", inks)
+        if beside && s.show_titles { title_choices(s, mut v, 74.0) }
+        toggle(s, mut v, s.show_titles)
+    }
+    v.on_click(.ToggleTitles)
+    v.describe_click_label(say(s, "App-Titel anzeigen"))
+    v.describe_switch(s.show_titles)
+    if !beside && s.show_titles {
+        v.row("lines", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, justify: .Center }) { mut v =>
+            title_choices(s, mut v, smaller(74.0, (g.body - 16.0) / 3.0))
+        }
+    }
+}
+
+priv fn title_choices(s: Launcher, mut v: ui.View<Action>, width: f32) {
+    let well = v.style(ui.Style { radius: 7.0, bg: .Some(ui.Color.srgb(62, 62, 66, 1.0)) })
+    v.row("segments", ui.Box { w: .Fixed(width * 3.0 + 4.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: well }) { mut v =>
+        segment(mut v, "one", say(s, "1 Zeile"), s.title_lines == 1, width, .TitleLines { count: 1 })
+        segment(mut v, "two", say(s, "2 Zeilen"), s.title_lines == 2, width, .TitleLines { count: 2 })
+        segment(mut v, "all", say(s, "Alle Zeilen"), s.title_lines == ALL_LINES, width, .TitleLines { count: ALL_LINES })
     }
 }
 
@@ -197,6 +225,8 @@ priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.S
         v.col("icon-group", ui.Box { style: group }) { mut v => icon_choices(s, mut v, g, inks) }
         note(mut v, "icon-note", say(s, "Gilt im Dock und im Programmumschalter, solange BloodPad läuft."), inks)
         v.col("grid-group", ui.Box { style: group }) { mut v =>
+            title_row(s, mut v, g, inks)
+            divider(mut v, "after-titles")
             switch_row(s, mut v, "refresh", say(s, "Aktualisieren-Taste anzeigen"), "", s.refresh_button, .ToggleRefresh, inks)
             divider(mut v, "after-refresh")
             switch_row(s, mut v, "hide-settings", say(s, "Einstellungen-Taste ausblenden"), say(s, "Weiter erreichbar mit ⌘, oder im Menü BloodPad."), s.hide_settings_button, .ToggleSettingsButton, inks)

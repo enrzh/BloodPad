@@ -131,7 +131,7 @@ test "full size settings show general and appearance without scrolling" {
     assert g.width == 700.0 && g.height == 440.0 && !g.compact && g.rows == 7
     let gaps: f32 = 4.0 * 4.0
     let general = 22.0 + 3.0 * SETTINGS_ROW + 2.0 + 36.0 + 2.0 * SETTINGS_ROW + 1.0 + gaps
-    let appearance = 22.0 + 76.0 + 46.0 + 36.0 + 2.0 * SETTINGS_ROW + 1.0 + gaps
+    let appearance = 22.0 + 76.0 + 46.0 + 36.0 + 3.0 * SETTINGS_ROW + 2.0 + gaps
     assert SETTINGS_HEAD + SETTINGS_NOTE + general <= g.height
     assert SETTINGS_HEAD + SETTINGS_NOTE + appearance <= g.height
 }

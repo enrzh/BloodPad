@@ -51,7 +51,7 @@ pub fn wanted_icons(s: Launcher) -> std.Vec<Want> {
     }
     let icon = desktop_layout(s, s.flow.width, s.flow.height).icon
     let big = icon_side(icon, s.flow.scale)
-    let small = icon_side(icon * 0.40, s.flow.scale)
+    let small = icon_side(icon * MINI, s.flow.scale)
     want_page(s, mut wanted, s.hits, s.first, big, small)
     // Pages passing by.
     let page = s.first / s.lines
@@ -72,7 +72,7 @@ pub fn nearby_icons(s: Launcher) -> std.Vec<Want> {
     if s.page != 0 { return wanted }
     let icon = desktop_layout(s, s.flow.width, s.flow.height).icon
     let big = icon_side(icon, s.flow.scale)
-    let small = icon_side(icon * 0.40, s.flow.scale)
+    let small = icon_side(icon * MINI, s.flow.scale)
     let page = s.first / s.lines
     if page + 1 < page_count(s) { want_page(s, mut wanted, s.hits, s.first + s.lines, big, small) }
     if page > 0 { want_page(s, mut wanted, s.hits, s.first - s.lines, big, small) }
