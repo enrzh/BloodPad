@@ -45,6 +45,8 @@ pub struct Flow {
     mark_first: u64 = 0
     mark_columns: u64 = 0
     mark_folder: str = ""
+    // The last icon check protected pictures that only a transition or a drag shows.
+    crowded: bool = false
 }
 
 pub fn flow() -> Flow {

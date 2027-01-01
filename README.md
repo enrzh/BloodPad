@@ -71,7 +71,7 @@ Die Fenster- und Ereignisschleife in `src/main.blood` startet pro Wurzel (/Appli
 
 Der erste Scan liest jedes Bundle. Jeder weitere listet nur die Ordner und vergleicht pro Bundle Inode, Änderungszeit und Größe. Gelesen werden nur neue oder geänderte Bundles. Das läuft bei jedem Öffnen im Hintergrund, das Raster steht sofort mit dem letzten Stand. Nur ein anderer bp_digest tauscht den Katalog aus, und nie während Ziehen, Umbenennen, Wischen oder Start. „Neu einlesen“ liest alles erneut, auch Änderungen ohne neue Zeitstempel in den geprüften Teilen.
 
-Der Icon-Cache hält 6 MB bei einfacher und 24 MB bei doppelter Auflösung, zuletzt genutzte Bilder bleiben. Was gerade zu sehen ist, wird nie verdrängt und darf die Grenze überschreiten. Nachbarseiten lädt BloodPad einzeln in Ruhephasen, solange die Grenze Platz lässt. Beim Verbergen bleibt nur die erste Seite. 0,5 Sekunden später gibt bp_surfaces die Zeichenflächen frei.
+Der Icon-Cache hält 6 MB bei einfacher und 24 MB bei doppelter Auflösung, zuletzt genutzte Bilder bleiben. Was gerade zu sehen ist, wird nie verdrängt und darf die Grenze überschreiten. Nach einem Seiten- oder Ordnerwechsel prüft BloodPad die Grenze erneut, sobald alles ruht. Nachbarseiten lädt BloodPad einzeln in Ruhephasen, solange die Grenze Platz lässt. Beim Verbergen bleibt nur die erste Seite. 0,5 Sekunden später gibt bp_surfaces die Zeichenflächen frei.
 
 Gemessen am 01.01.2027 auf dem Mac mini (1080p, einfache Auflösung, eigener leerer Benutzerordner, Werte aus Einzelläufen):
 

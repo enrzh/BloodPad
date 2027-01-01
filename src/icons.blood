@@ -140,6 +140,25 @@ pub fn touch_icons(mut icons: std.Vec<Icon>, wanted: [Want], stamp: u64) {
     }
 }
 
+priv fn unsettled(s: Launcher) -> bool { flowing(s) || s.flow.held || s.drag.active }
+
+/// Marks what the next frame draws as used and drops the rest beyond the budget.
+/// Returns the images to release.
+pub fn trim_icons(mut s: Launcher, now: u64) -> std.Vec<ui.ImageId> {
+    let wanted = wanted_icons(s)
+    touch_icons(mut s.icons, nearby_icons(s), now - 1)
+    touch_icons(mut s.icons, wanted, now)
+    s.flow.crowded = unsettled(s)
+    evict_icons(mut s.icons, wanted, icon_budget(s.flow.scale))
+}
+
+/// Passing pages and a closing folder lose their protection once everything rests.
+/// Checks the budget again then, one time per transition. Call it every frame.
+pub fn settle_icons(mut s: Launcher, now: u64) -> std.Vec<ui.ImageId> {
+    if !s.flow.crowded || unsettled(s) { return std.Vec.new<ui.ImageId>() }
+    trim_icons(mut s, now)
+}
+
 /// The picture closest to the wanted size. Another size still beats a placeholder.
 pub fn cached_icon(s: Launcher, path: str, side: u32) -> ui.ImageId {
     let other = ui.ImageId.none()

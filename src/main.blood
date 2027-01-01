@@ -43,10 +43,7 @@ priv fn reduced_motion() -> bool needs { MacApps } {
 priv fn load_icons(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, MacApps } {
     let wanted = wanted_icons(s)
     fetch_icons(mut sh, mut s, wanted, wanted.len())
-    let now = MacApps.ticks()
-    touch_icons(mut s.icons, nearby_icons(s), now - 1)
-    touch_icons(mut s.icons, wanted, now)
-    for id in evict_icons(mut s.icons, wanted, icon_budget(s.flow.scale)) { sh.release_image(id) }
+    for id in trim_icons(mut s, MacApps.ticks()) { sh.release_image(id) }
 }
 
 // One picture of a neighbouring page. False when nothing is missing or the budget is full.
@@ -388,6 +385,9 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             load_icons(mut sh, mut s)
             nearby = true
             scene.invalidate()
+        } else if visible {
+            // The freed room may be enough for a neighbouring page.
+            for id in settle_icons(mut s, MacApps.ticks()) { sh.release_image(id); nearby = true }
         }
         if visible { paint(mut sh, mut scene, mut s) }
         if visible { drain = 0 }

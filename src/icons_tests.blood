@@ -127,3 +127,117 @@ test "neighbouring pages are prepared only inside the budget" {
     icons.push(picture("/C.app", 128, 4, 8))
     assert !room_nearby(mut icons, wanted, nearby, 9 * 65536, mut gone) && icons.len() == 3
 }
+
+// A full-size grid: 7 x 5 tiles of 128 points, so three pages exceed the budget.
+priv fn full_fixture(count: u64, inside: u64) -> Launcher {
+    let s = launcher()
+    s.columns = 7
+    s.lines = 5
+    s.loading = false
+    s.flow.width = 1920.0
+    s.flow.height = 1080.0
+    let keys = std.Vec.new<str>()
+    for i in 0..count {
+        let name: str = "App "
+        name.push_char(std.text.Char(48u32 + (i / 100).to_u32()))
+        name.push_char(std.text.Char(48u32 + (i / 10 % 10).to_u32()))
+        name.push_char(std.text.Char(48u32 + (i % 10).to_u32()))
+        s.apps.push(app(name, std.text.concat("/", name), name))
+        if i < inside { keys.push(s.apps[i].key.clone()) }
+    }
+    if inside > 0 {
+        s.groups.push(Folder { key: "folder:x", title: "Viel", members: move keys })
+        s.order.push("folder:x")
+        for i in inside..count { s.order.push(s.apps[i].key.clone()) }
+    }
+    refilter(mut s)
+    rest_flow(mut s)
+    s
+}
+
+// What load_icons does, with invented pictures.
+priv fn load_fixture(mut s: Launcher, now: u64) -> u64 {
+    for want in wanted_icons(s) {
+        if !has_icon(s.icons, want) { s.icons.push(picture(want.path, want.side, s.icons.len().to_u32() + 1, now)) }
+    }
+    s.dirty = false
+    trim_icons(mut s, now).len()
+}
+
+priv fn held_bytes(s: Launcher) -> u64 {
+    let total: u64 = 0
+    for icon in s.icons { total += icon_bytes(icon.side) }
+    total
+}
+
+// The frames of the main loop. Nothing is released before everything rests.
+priv fn settle_fixture(mut s: Launcher, start: u64) -> u64 {
+    let now = start
+    let gone: u64 = 0
+    while flowing(s) && now < start + 6400000000 {
+        assert gone == 0
+        now += 16000000
+        step_flow(mut s, now, false)
+        gone += settle_icons(mut s, now).len()
+    }
+    assert !flowing(s) && !s.dirty
+    gone
+}
+
+priv fn all_wanted(s: Launcher) -> bool {
+    for want in wanted_icons(s) { if !has_icon(s.icons, want) { return false } }
+    true
+}
+
+test "the cache returns to its budget when a page change comes to rest" {
+    let s = full_fixture(105, 0)
+    let _ = load_fixture(mut s, 1000000)
+    turn(mut s, 1)
+    let _ = load_fixture(mut s, 2000000)
+    step_flow(mut s, 18000000, false)
+    // The next turn starts while the first page is still passing by.
+    turn(mut s, 2)
+    assert load_fixture(mut s, 19000000) == 0
+    assert s.icons.len() == 105 && held_bytes(s) > icon_budget(s.flow.scale)
+    assert settle_fixture(mut s, 19000000) == 9
+    assert held_bytes(s) <= icon_budget(s.flow.scale) && all_wanted(s)
+    // The neighbouring page outlives the far one.
+    assert nearby_icons(s).len() == 35
+    for want in nearby_icons(s) { assert has_icon(s.icons, want) }
+    assert settle_icons(mut s, 9000000000).is_empty()
+}
+
+test "the cache returns to its budget when a folder page comes to rest" {
+    let s = full_fixture(140, 70)
+    let _ = load_fixture(mut s, 1000000)
+    navigate(mut s, 13)
+    assert s.folder == "folder:x" && page_count(s) == 2
+    let _ = load_fixture(mut s, 2000000)
+    let _ = settle_fixture(mut s, 2000000)
+    turn(mut s, 1)
+    assert load_fixture(mut s, 7000000000) == 0
+    assert held_bytes(s) > icon_budget(s.flow.scale)
+    assert settle_fixture(mut s, 7000000000) > 0
+    assert held_bytes(s) <= icon_budget(s.flow.scale) && all_wanted(s)
+}
+
+test "a held page and a lifted tile keep their pictures until they are let go" {
+    let s = full_fixture(105, 0)
+    let _ = load_fixture(mut s, 1000000)
+    turn(mut s, 1)
+    let _ = load_fixture(mut s, 1000001)
+    turn(mut s, 2)
+    s.flow.pan = 1.9
+    let _ = load_fixture(mut s, 1000002)
+    assert held_bytes(s) > icon_budget(s.flow.scale)
+    s.flow.held = true
+    assert settle_icons(mut s, 2000000).is_empty()
+    s.flow.held = false
+    s.drag.active = true
+    s.flow.pan = 0.0
+    assert settle_icons(mut s, 3000000).is_empty()
+    // A transition cut short instead of played to its end is caught as well.
+    s.drag.active = false
+    assert !flowing(s) && !settle_icons(mut s, 4000000).is_empty()
+    assert held_bytes(s) <= icon_budget(s.flow.scale) && all_wanted(s)
+}
