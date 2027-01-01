@@ -35,7 +35,7 @@ pub const FRAME_PAD: f32 = 12.25
 pub const FRAME_PAD_MOST: f32 = 23.0
 /// Between the sides of the frame and the longest title, which has to clear the round corners at the bottom.
 pub const TITLE_INSET: f32 = 8.0
-/// A frame with titles is this wide if its cell is. "Systemeinstellungen" fits into one line.
+/// The widest frame around a picture. "Systemeinstellungen" fits into it in one line.
 pub const FRAME_WIDE: f32 = ICON_MOST * BODY + 2.0 * FRAME_PAD_MOST
 /// An open folder keeps this much free above its first and below its last row of cells.
 pub const TRAY_PAD: f32 = 14.0
@@ -57,36 +57,61 @@ const CELL_RIM: f32 = 2.0
 /// Corners of a shape `gap` outside of one with the corners `inner`: both have the same centre.
 pub fn concentric(inner: f32, gap: f32, w: f32, h: f32) -> f32 { smaller(inner + gap, smaller(w, h) * 0.5) }
 
-/// Only the size of the cells and the title setting decide, never a single title.
+// A picture with room for `titles` lines below it, and the frame around both.
+priv struct Framing { icon: f32, pad: f32, wide: f32, high: f32, below: f32 }
+
+// The distance to the sides is the one above the picture, so the corners of both have the same centre.
+// `widest` and `highest` are what the cell has room for, `least` is the smallest distance.
+priv fn framing(widest: f32, highest: f32, least: f32, titles: u32) -> Framing {
+    let rim = (1.0 - BODY) * 0.5
+    let text = if titles == 0 { 0.0 } else { TITLE_GAP + titles.to_f32() * TITLE_LINE }
+    // Without a title the visible shape is centred, otherwise the title follows below the whole picture.
+    let high = (highest - 2.0 * least - text) / (if titles == 0 { BODY } else { BODY + rim })
+    let side = smaller(widest + 2.0 * CELL_SIDE - 14.0, (widest - 2.0 * least) / BODY)
+    let icon = smaller(smaller(ICON_MOST, least / rim), smaller(side, high))
+    let body = icon * BODY
+    let below = if titles == 0 { 0.0 } else { icon * rim + text }
+    let pad = std.num.max(least, smaller(FRAME_PAD_MOST, smaller(widest - body, highest - body - below) * 0.5))
+    Framing { icon: icon, pad: pad, wide: body + 2.0 * pad, high: body + below + 2.0 * pad, below: below }
+}
+
+/// Only the size of the cells and the title setting decide, never a single title. Whole titles are the
+/// exception: the longest one decides for all tiles.
 pub fn desktop_layout(s: Launcher, w: f32, h: f32) -> DesktopLayout {
     let pitch = smaller(220.0, w * 0.84 / s.columns.to_f32())
     let band: f32 = 64.0
     let row = smaller(184.0, (h - 2.0 * band) / s.lines.to_f32())
-    let rim = (1.0 - BODY) * 0.5
     // The frame stays inside the area that takes the click.
-    let widest = smaller(pitch - 2.0 * CELL_SIDE, FRAME_WIDE)
+    let widest = pitch - 2.0 * CELL_SIDE
     let highest = row - 2.0 * CELL_RIM
-    let label = widest - 2.0 * TITLE_INSET
     let least = smaller(FRAME_PAD, row * 0.0915)
-    // Whole titles may take what a picture of 32 points leaves. Only a title beyond that is cut.
-    let room = highest - 2.0 * least
-    let fit = std.num.max(1u32, (ui.nonneg_f32(room - TITLE_GAP - 32.0 * (BODY + rim)) / TITLE_LINE).to_u32())
-    let titles = std.num.min(fit, title_rows(s, label))
-    // Without a title the visible shape is centred, otherwise the title follows below the whole picture.
-    let high = if titles == 0 { room / BODY } else { (room - TITLE_GAP - titles.to_f32() * TITLE_LINE) / (BODY + rim) }
-    let side = smaller(pitch - 14.0, (widest - 2.0 * least) / BODY)
-    let icon = smaller(smaller(ICON_MOST, least / rim), smaller(side, high))
-    let body = icon * BODY
-    let below = if titles == 0 { 0.0 } else { icon * rim + TITLE_GAP + titles.to_f32() * TITLE_LINE }
-    let pad = std.num.max(least, smaller(FRAME_PAD_MOST, smaller(widest - body, highest - body - below) * 0.5))
-    let wide = if titles == 0 { body + 2.0 * pad } else { widest }
-    let tall = body + below + 2.0 * pad
+    // Titles may take what a picture of 32 points leaves. Only a title beyond that is cut.
+    let room = highest - 2.0 * least - TITLE_GAP - 32.0 * (1.0 + BODY) * 0.5
+    let fit = std.num.max(1u32, (ui.nonneg_f32(room) / TITLE_LINE).to_u32())
+    let whole = s.show_titles && s.title_lines == ALL_LINES
+    let titles = if !s.show_titles { 0u32 } else if whole { 1 } else { std.num.min(fit, s.title_lines) }
+    let f = framing(widest, highest, least, titles)
+    if whole {
+        // More lines leave a smaller picture and a narrower frame. Take the first one that holds every title.
+        while titles <= fit && title_rows(s, f.wide - 2.0 * TITLE_INSET) > titles {
+            titles += 1
+            f = framing(widest, highest, least, titles)
+        }
+        if titles > fit {
+            // There is none. Rather than cutting the title, the frame gets wider than the picture asks for.
+            let wide = smaller(widest, FRAME_WIDE)
+            titles = std.num.min(fit, title_rows(s, wide - 2.0 * TITLE_INSET))
+            f = framing(widest, highest, least, titles)
+            f.wide = std.num.max(f.wide, wide)
+        }
+    }
+    let body = f.icon * BODY
     let search = smaller(w - 200.0, if w < 640.0 { 220.0 } else { w * 0.35 })
-    DesktopLayout { pitch: pitch, row: row, icon: icon, span: pitch * s.columns.to_f32(),
+    DesktopLayout { pitch: pitch, row: row, icon: f.icon, span: pitch * s.columns.to_f32(),
         band: band, margin: (h - row * s.lines.to_f32()) * 0.5 - band, field_height: 36.0,
-        search: search, wing: (w - search) * 0.5, body: body, lift: below * 0.5,
-        titles: titles, label: label, top: (row - tall) * 0.5,
-        wide: wide, high: tall, pad: pad, corner: concentric(body * ICON_CORNER, pad, wide, tall) }
+        search: search, wing: (w - search) * 0.5, body: body, lift: f.below * 0.5,
+        titles: titles, label: f.wide - 2.0 * TITLE_INSET, top: (row - f.high) * 0.5,
+        wide: f.wide, high: f.high, pad: f.pad, corner: concentric(body * ICON_CORNER, f.pad, f.wide, f.high) }
 }
 
 pub fn symbol(s: Launcher, mut v: ui.View<Action>, index: u64, size: f32) {
