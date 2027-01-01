@@ -1,0 +1,318 @@
+namespace bloodpad
+
+priv struct Desk {
+    s: Launcher
+    scene: ui.Scene<Action>
+    shell: ui.FakeShell
+    now: u64 = 1000000000
+}
+
+priv fn desk(title: str) -> Desk {
+    let s = launcher()
+    s.loading = false
+    s.refresh = false
+    s.columns = 3
+    s.lines = 2
+    s.flow.width = 1000.0
+    s.flow.height = 600.0
+    for name in ["App A", "App B", "App C", "App D"] {
+        s.apps.push(app(name, "/Applications/${name}.app", name))
+    }
+    let keys = std.Vec.new<str>()
+    keys.push(s.apps[0].key.clone())
+    keys.push(s.apps[1].key.clone())
+    s.groups.push(Folder { key: "folder:x", title: title.clone(), members: move keys })
+    s.order.push("folder:x")
+    s.order.push(s.apps[2].key.clone())
+    s.order.push(s.apps[3].key.clone())
+    refilter(mut s)
+    rest_flow(mut s)
+    navigate(mut s, 13)
+    s.flow.zoom = 1.0
+    s.flow.open = 1.0
+    s.dirty = false
+    let scene = ui.Scene.open<Action>(1024, 1000.0, 600.0)
+    scene.prefer(.Instant)
+    let d = Desk { s: move s, scene: move scene, shell: ui.FakeShell {} }
+    draw_desk(mut d)
+    d
+}
+
+priv fn draw_desk(mut d: Desk) {
+    d.scene.invalidate()
+    let _ = d.scene.step(d.s, mut d.shell, ui.OutlineText {})
+}
+
+// The same order as in run_launcher.
+priv fn feed(mut d: Desk, ev: ui.engine.HostEvent) {
+    let before = d.s.naming
+    if !name_pointer(mut d.s, mut d.scene, ev) {
+        let _ = type_to_search(mut d.s, ev.kind)
+        if grid_key(d.s, ev) { grid_navigate(mut d.s, ev) }
+        else if ev.input(0.0, 0.0) is .Some(input) { d.scene.input(mut d.s, input) }
+        sync_name(mut d.s, mut d.scene, before)
+    }
+    draw_desk(mut d)
+}
+
+priv fn key(mut d: Desk, code: i32, mods: u32) {
+    d.now += 1000000000
+    feed(mut d, ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: mods, a: code, b: 0, t_ns: d.now })
+}
+
+priv fn letters(mut d: Desk, text: str) {
+    for i in 0..text.len {
+        d.now += 1000000000
+        feed(mut d, ui.engine.HostEvent { kind: ui.engine.EV_TEXT, mods: 0, a: 0, b: text.byte(i).to_i32(), t_ns: d.now })
+    }
+}
+
+// x of the gap before a letter in a title of `count` equally wide ones.
+priv fn gap(d: Desk, at: u64, count: u64) -> f32 {
+    let node = (d.scene.slab.v.decl.find(name_id()) ?? 0u32).to_u64()
+    let wide = d.scene.slab.laid.line[node]
+    let r = d.scene.rect_of(name_id()) ?? ui.Rect.zero()
+    r.x + (r.w - wide) * 0.5 + wide * at.to_f32() / count.to_f32()
+}
+
+priv fn mouse(mut d: Desk, kind: u32, x: f32, mods: u32) {
+    let r = d.scene.rect_of(name_id()) ?? ui.Rect.zero()
+    d.now += 50000000
+    feed(mut d, ui.engine.HostEvent { kind: kind, mods: mods, a: (x * 16.0).to_i32(), b: ((r.y + r.h * 0.5) * 16.0).to_i32(), t_ns: d.now })
+}
+
+priv fn click(mut d: Desk, x: f32, mods: u32) {
+    mouse(mut d, ui.engine.EV_DOWN, x, mods)
+    mouse(mut d, ui.engine.EV_UP, x, mods)
+}
+
+priv fn rest(mut d: Desk) { d.now += 1000000000 }
+
+// What the scene shows, not just what the draft says: (anchor, head).
+priv fn marked(d: Desk) -> (u64, u64) {
+    if d.scene.eph.selection is .Some(sel) { return (sel.anchor.to_u64(), sel.head.to_u64()) }
+    if d.scene.eph.caret is .Some(c) { return (c.at.to_u64(), c.at.to_u64()) }
+    (999, 999)
+}
+
+test "a click in the folder title sets the caret at that letter" {
+    let d = desk("abcdefgh")
+    assert !d.s.naming
+    for at in [3u64, 6, 0, 8] {
+        rest(mut d)
+        let x = gap(d, at, 8)
+        click(mut d, x, 0)
+        assert d.s.naming && d.s.folder == "folder:x" && !d.s.name_held
+        assert d.scene.focused() == name_id()
+        assert marked(d) == (at, at)
+    }
+    // Beside the letters it lands at the near end.
+    rest(mut d)
+    let r = d.scene.rect_of(name_id()) ?? ui.Rect.zero()
+    click(mut d, r.x + 2.0, 0)
+    assert marked(d) == (0, 0)
+    letters(mut d, "X")
+    assert d.s.name.value == "Xabcdefgh" && d.s.folder == "folder:x"
+    // Nothing is taken over yet.
+    assert folder_title(d.s) == "abcdefgh" && !d.s.save
+}
+
+test "dragging over the folder title selects, typing and deleting replace the selection" {
+    let d = desk("abcdefgh")
+    let from = gap(d, 2, 8)
+    let to = gap(d, 5, 8)
+    mouse(mut d, ui.engine.EV_DOWN, from, 0)
+    mouse(mut d, ui.engine.EV_MOVE, to, 0)
+    // It shows while the button is still down.
+    assert marked(d) == (2, 5) && d.s.name_held
+    mouse(mut d, ui.engine.EV_MOVE, 0.0, 0)
+    assert marked(d) == (2, 0)
+    mouse(mut d, ui.engine.EV_MOVE, to, 0)
+    mouse(mut d, ui.engine.EV_UP, to, 0)
+    mouse(mut d, ui.engine.EV_MOVE, from, 0)
+    assert marked(d) == (2, 5) && d.s.naming && !d.s.drag.pressed
+    letters(mut d, "Z")
+    assert d.s.name.value == "abZfgh" && marked(d) == (3, 3)
+    rest(mut d)
+    let back = gap(d, 6, 6)
+    let middle = gap(d, 3, 6)
+    mouse(mut d, ui.engine.EV_DOWN, back, 0)
+    mouse(mut d, ui.engine.EV_MOVE, middle, 0)
+    mouse(mut d, ui.engine.EV_UP, middle, 0)
+    assert marked(d) == (6, 3)
+    key(mut d, 8, 0)
+    assert d.s.name.value == "abZ"
+    key(mut d, 8, 0)
+    assert d.s.name.value == "ab"
+}
+
+test "a double click selects the word, a triple click the whole title" {
+    let d = desk("foto und film")
+    let x = gap(d, 6, 13)
+    click(mut d, x, 0)
+    click(mut d, x, 0)
+    assert marked(d) == (5, 8)
+    click(mut d, x, 0)
+    assert marked(d) == (0, 13)
+    letters(mut d, "N")
+    assert d.s.name.value == "N"
+}
+
+test "shift click and shift arrows extend the selection in the folder title" {
+    let d = desk("foto und film")
+    let x = gap(d, 2, 13)
+    click(mut d, x, 0)
+    let far = gap(d, 7, 13)
+    click(mut d, far, 2)
+    assert marked(d) == (2, 7)
+    key(mut d, 0xf702, 2)
+    assert marked(d) == (2, 6)
+    key(mut d, 0xf702, 0)
+    assert marked(d) == (2, 2)
+    key(mut d, 0xf703, 0)
+    assert marked(d) == (3, 3) && d.s.selected == 0
+    // A word with Option, the line with Command. Neither turns a page or picks a tile.
+    key(mut d, 0xf703, 4)
+    assert marked(d) == (4, 4)
+    key(mut d, 0xf703, 6)
+    assert marked(d) == (4, 8)
+    key(mut d, 0xf702, 1)
+    assert marked(d) == (0, 0)
+    key(mut d, 0xf703, 3)
+    assert marked(d) == (0, 13)
+    // The caret moved by keyboard is also where the next Shift click starts.
+    key(mut d, 0xf702, 1)
+    key(mut d, 0xf703, 0)
+    let near_end = gap(d, 4, 13)
+    click(mut d, near_end, 2)
+    assert marked(d) == (1, 4) && d.s.selected == 0 && d.s.first == 0
+}
+
+test "command A, copy, cut and paste work in the folder title" {
+    let d = desk("Werkzeug")
+    let x = gap(d, 3, 8)
+    click(mut d, x, 0)
+    key(mut d, 97, 1)
+    assert marked(d) == (0, 8)
+    key(mut d, 99, 1)
+    assert d.scene.clipboard == "Werkzeug" && d.s.name.value == "Werkzeug"
+    key(mut d, 120, 1)
+    assert d.s.name.value == ""
+    key(mut d, 118, 1)
+    key(mut d, 118, 1)
+    assert d.s.name.value == "WerkzeugWerkzeug"
+    key(mut d, 97, 1)
+    key(mut d, 8, 0)
+    assert d.s.name.value == "" && d.s.naming
+    letters(mut d, "Neu")
+    assert d.s.name.value == "Neu"
+}
+
+test "return takes over the new title, escape restores the old one" {
+    let d = desk("Werkzeug")
+    let x = gap(d, 4, 8)
+    click(mut d, x, 0)
+    key(mut d, 97, 1)
+    letters(mut d, "Neu")
+    key(mut d, 13, 0)
+    assert !d.s.naming && folder_title(d.s) == "Neu" && d.s.save && d.s.editing_order
+    assert d.s.folder == "folder:x" && !d.s.request && d.scene.focused().is_none()
+    saved(mut d.s, true)
+    d.s.save = false
+    draw_desk(mut d)
+    rest(mut d)
+    let y = gap(d, 1, 3)
+    click(mut d, y, 0)
+    letters(mut d, "QQ")
+    assert d.s.name.value == "NQQeu"
+    key(mut d, 27, 0)
+    // The first Escape only ends the edit.
+    assert !d.s.naming && folder_title(d.s) == "Neu" && !d.s.save && d.s.folder == "folder:x"
+    assert d.scene.focused().is_none()
+    // Afterwards the arrows belong to the tiles again.
+    key(mut d, 0xf703, 0)
+    assert d.s.selected == 1
+    key(mut d, 27, 0)
+    assert d.s.folder == "" && !d.s.closing
+}
+
+test "an empty or unchanged title is not taken over" {
+    let d = desk("Werkzeug")
+    let x = gap(d, 4, 8)
+    click(mut d, x, 0)
+    key(mut d, 13, 0)
+    assert !d.s.naming && !d.s.save
+    rest(mut d)
+    click(mut d, x, 0)
+    key(mut d, 97, 1)
+    letters(mut d, "  ")
+    key(mut d, 13, 0)
+    assert !d.s.naming && !d.s.save && folder_title(d.s) == "Werkzeug"
+}
+
+test "leaving the title any other way keeps what was typed" {
+    // A press outside the field.
+    let d = desk("Werkzeug")
+    let x = gap(d, 8, 8)
+    click(mut d, x, 0)
+    letters(mut d, "e")
+    let press = ui.engine.HostEvent { kind: ui.engine.EV_DOWN, mods: 0, a: 16, b: 16, t_ns: d.now }
+    assert !name_pointer(mut d.s, mut d.scene, press)
+    assert !d.s.naming && folder_title(d.s) == "Werkzeuge" && d.s.save
+    // Closing the folder or the panel.
+    let e = desk("Werkzeug")
+    click(mut e, x, 0)
+    letters(mut e, "e")
+    dismissed(mut e.s)
+    assert !e.s.naming && e.s.groups[0].title == "Werkzeuge" && e.s.flow.title == "Werkzeuge"
+    // Settings.
+    let f = desk("Werkzeug")
+    click(mut f, x, 0)
+    letters(mut f, "e")
+    key(mut f, 44, 1)
+    assert f.s.page == 1 && !f.s.naming && f.s.groups[0].title == "Werkzeuge"
+}
+
+test "the keyboard reaches the title too, and a damaged file keeps it locked" {
+    let d = desk("Werkzeug")
+    for _i in 0..40u64 { if !d.s.naming { key(mut d, 9, 0) } }
+    assert d.s.naming && marked(d) == (0, 8)
+    letters(mut d, "Neu")
+    key(mut d, 9, 0)
+    assert !d.s.naming && folder_title(d.s) == "Neu" && d.s.folder == "folder:x"
+    let e = desk("Werkzeug")
+    e.s.damaged = true
+    let x = gap(e, 4, 8)
+    click(mut e, x, 0)
+    assert !e.s.naming && e.s.folder == "folder:x"
+}
+
+test "the title shows a caret and a selection while it is edited" {
+    let d = desk("Werkzeug")
+    assert d.scene.slab.shown.field_paints.is_empty()
+    let x = gap(d, 4, 8)
+    click(mut d, x, 0)
+    assert d.scene.slab.shown.field_paints.len() == 1
+    key(mut d, 97, 1)
+    let wide = false
+    for p in d.scene.slab.shown.field_paints { if p.mark.at.w > 20.0 && p.mark.fill.a > 0.2 { wide = true } }
+    assert wide
+}
+
+priv fn neutral(c: ui.Color) -> bool { c.r == c.g && c.g == c.b }
+
+test "folders are clear neutral glass, not a coloured plate" {
+    assert neutral(folder_plate(1.0)) && neutral(folder_tray()) && neutral(folder_rim())
+    assert folder_tray().a > 0.0 && folder_tray().a <= 0.10
+    assert folder_plate(1.0).a > 0.0 && folder_plate(1.0).a <= 0.20 && folder_plate(0.0).a == 0.0
+    assert grid_veil(0.0) == 1.0 && grid_veil(1.0) == 0.0
+    // And this is what gets drawn.
+    let d = desk("Werkzeug")
+    let tray = ui.key("pad").child("sheet").child("tray")
+    for id in [tray, name_id()] {
+        let node = d.scene.slab.v.decl.find(id)
+        assert node is .Some(_)
+        let style = d.scene.slab.shown.style[(node ?? 0u32).to_u64()]
+        assert style.bg == .Some(folder_tray()) && style.opacity == 1.0
+    }
+}

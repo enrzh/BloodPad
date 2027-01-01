@@ -151,6 +151,7 @@ pub fn escape_target(previous: i32, front: i32) -> i32 {
 
 pub fn grid_key(s: Launcher, ev: ui.engine.HostEvent) -> bool {
     if ev.kind != ui.engine.EV_KEY { return false }
+    if s.naming { return name_key(ev) }
     if ev.a == 27 || (ev.a == 44 && (ev.mods & 15u32) == 1) { return true }
     if (ev.mods & 15u32) == 1 {
         return s.page == 0 && s.query.len == 0 && (ev.a == 0xf702 || ev.a == 0xf703)
@@ -159,6 +160,8 @@ pub fn grid_key(s: Launcher, ev: ui.engine.HostEvent) -> bool {
 }
 
 pub fn grid_navigate(mut s: Launcher, ev: ui.engine.HostEvent) {
+    if s.naming && ev.a == 27 { cancel_name(mut s); return }
+    if s.naming && ev.a == 13 { commit_name(mut s); return }
     if ev.a == 27 {
         if s.drag.pressed { cancel_drag(mut s) }
         else if s.pending { s.closing = true }
@@ -168,7 +171,6 @@ pub fn grid_navigate(mut s: Launcher, ev: ui.engine.HostEvent) {
         return
     }
     if ev.a == 44 { switch_page(mut s, 1); return }
-    if s.naming && ev.a == 13 { s.naming = false; return }
     if (ev.mods & 15u32) == 1 {
         scroll_grid(mut s, if ev.a == 0xf702 { 640 } else { -640 })
     } else { navigate(mut s, ev.a) }
@@ -480,6 +482,9 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             if ev.kind == ui.engine.EV_KEY && MacApps.active() == 0 { continue }
             let old_page = s.page
             let old_folder = s.folder.clone()
+            let old_naming = s.naming
+            if name_pointer(mut s, mut scene, ev) { scene.invalidate(); continue }
+            if s.editing_order { flush_preferences(mut s) }
             if s.drag.pressed || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
                 let captured = drag_event(mut s, ev, width, height, MacApps.ticks())
                 // Finish a drop before the next event can change the view
@@ -493,7 +498,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                     paint(mut sh, mut scene, mut s)
                     if s.folder.len == 0 { ui.dispatch(mut scene, mut s, Action.Focus) }
                 }
-                if captured { continue }
+                if captured { sync_name(mut s, mut scene, old_naming); continue }
             }
             if ev.kind == ui.engine.EV_RESIZE && ev.a > 0 && ev.b > 0 {
                 width = ev.a.to_f32() / 16.0
@@ -535,6 +540,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                 scene.invalidate()
                 if MacApps.active() != 0 { ui.dispatch(mut scene, mut s, Action.Focus) }
             }
+            sync_name(mut s, mut scene, old_naming)
             if s.editing_order || s.editing_hidden { flush_preferences(mut s) }
             if old_page != s.page || old_folder != s.folder {
                 if old_folder != s.folder { step_flow(mut s, MacApps.ticks(), still) }

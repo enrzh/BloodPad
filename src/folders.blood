@@ -49,13 +49,13 @@ pub fn select_key(mut s: Launcher, key: str) {
 
 pub fn leave_folder(mut s: Launcher) {
     if s.folder.len == 0 { return }
+    commit_name(mut s)
     let key = s.folder.clone()
     // The sheet shrinks back into its tile with the last seen contents.
     let sheet = s.hits.clone()
     let first = s.first
     s.flow.title = folder_title(s)
     s.folder = ""
-    s.naming = false
     refilter(mut s)
     s.flow.sheet = move sheet
     s.flow.sheet_first = first

@@ -64,7 +64,7 @@ open .blood/build/BloodPad.app
 | Open an app | Click it, or select it with the arrow keys and press Return |
 | Change page | Swipe, scroll, click a dot, or press ⌘← / ⌘→ |
 | Create or fill a folder | Hold an app over the middle of another for about half a second until it lights up, then release |
-| Rename a folder | Open it and click its title |
+| Rename a folder | Open it and click its title. Return saves, Escape restores the old name |
 | Take an app out of a folder | Drag it past the folder to the window edge and release it inside the window |
 | Move an app to another page | Drag it to the left or right edge and pause there |
 | Hide an app | Right-click it and choose **Hide from BloodPad** |

@@ -2,8 +2,9 @@ namespace bloodpad
 
 pub enum Action {
     Focus
-    Rename { value: str }
+    Rename { change: ui.FieldChange }
     NameFocus
+    NameDone
     Query { value: str }
     Pick { index: u64 }
     Turn { number: u64 }
@@ -37,7 +38,10 @@ pub struct Launcher {
     before_groups: std.Vec<Folder>
     before_folder: str = ""
     folder: str = ""
+    // While the title is edited, `name` holds the draft. The folder keeps its old title until then.
     naming: bool = false
+    name: ui.TextField = ui.TextField {}
+    name_held: bool = false
     desktop_key: str = ""
     symbols: std.Vec<ui.ImageId>
     wallpaper: ui.ImageId
@@ -121,7 +125,7 @@ pub fn refilter(mut s: Launcher) {
         s.flow.under = search(ordered_apps(s), hidden, "")
         if s.hits.is_empty() {
             s.folder = ""
-            s.naming = false
+            cancel_name(mut s)
             s.hits = search(ordered_apps(s), hidden, s.query)
         }
     }
@@ -304,7 +308,7 @@ impl ui.App<Action> for Launcher {
         let h = v.height()
         // Opening comes towards its place from the front, closing leaves the same way.
         let near: f32 = 1.0 + 0.14 * (1.0 - ease(s.flow.open))
-        let veil: f32 = 1.0 - 0.78 * ease(s.flow.zoom)
+        let veil = grid_veil(s.flow.zoom)
         let front = v.style(ui.Style { scale: near, opacity: veil })
         // The image and content share the same full-window rectangle.
         v.stack("pad", ui.Box { h: .Fill, style: bg }) { mut v =>
@@ -331,13 +335,9 @@ impl ui.App<Action> for Launcher {
 
     fn on(mut s: Launcher, msg: Action, mut cmds: ui.Cmds<Action>) {
         match msg {
-            .NameFocus => { if s.page == 0 && s.folder.len > 0 { s.naming = true } }
-            .Rename { value } => {
-                if s.page == 0 && s.folder.len > 0 {
-                    s.naming = true
-                    rename_folder(mut s, value)
-                }
-            }
+            .NameFocus => { if s.naming { cmds.focus(name_id()) } }
+            .NameDone => { if !s.naming { cmds.focus(ui.Id.none()) } }
+            .Rename { change } => { if s.naming { let _ = s.name.apply_change(change) } }
             .Focus => { if s.page == 0 && s.folder.len == 0 { focus_query(mut cmds) } }
             .Close => {
                 navigate(mut s, 27)
@@ -386,7 +386,7 @@ impl ui.App<Action> for Launcher {
             }
             .Turn { number } => {
                 if s.page != 0 { return }
-                s.naming = false
+                commit_name(mut s)
                 turn(mut s, number)
                 focus_query(mut cmds)
             }
@@ -410,6 +410,7 @@ pub fn back(mut s: Launcher) {
 pub fn switch_page(mut s: Launcher, target: u32) {
     cancel_drag(mut s)
     if target == s.page { return }
+    commit_name(mut s)
     reset_motion(mut s)
     let was_hidden = s.page == 2
     if target == 2 {

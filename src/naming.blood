@@ -1,0 +1,104 @@
+namespace bloodpad
+
+/// The title field of the open folder.
+pub fn name_id() -> ui.Id { ui.key("pad").child("sheet").child("folder-title").child("name") }
+
+pub fn begin_name(mut s: Launcher) {
+    if s.naming || s.page != 0 || s.folder.len == 0 || s.damaged { return }
+    s.name.set(folder_title(s))
+    s.naming = true
+}
+
+priv fn end_name(mut s: Launcher) {
+    s.naming = false
+    s.name_held = false
+}
+
+/// Keeps the old title.
+pub fn cancel_name(mut s: Launcher) { end_name(mut s) }
+
+/// Takes over the draft. An empty one keeps the old title.
+pub fn commit_name(mut s: Launcher) {
+    if !s.naming { return }
+    end_name(mut s)
+    let title = s.name.value.trim()
+    if title != folder_title(s) { rename_folder(mut s, title) }
+}
+
+/// The keys the title field leaves to the panel: Return, Escape and ⌘,. Arrows and all
+/// other chords belong to the text.
+pub fn name_key(ev: ui.engine.HostEvent) -> bool {
+    let mods = ev.mods & 15u32
+    ev.a == 27 || (ev.a == 13 && mods == 0) || (ev.a == 44 && mods == 1)
+}
+
+// The toolkit's field sets a caret on a press, but knows neither dragging nor double clicks.
+// Its caret still tells which letter is at x, in the real font and alignment.
+priv fn letter_at(mut s: Launcher, mut scene: ui.Scene<Action>, r: ui.Rect, x: f32) -> u64 {
+    let inside = smaller(r.x + r.w - 1.0, if x > r.x + 1.0 { x } else { r.x + 1.0 })
+    let y = r.y + r.h * 0.5
+    scene.input(mut s, .Down { x: inside, y: y })
+    scene.input(mut s, .Up { x: inside, y: y })
+    if scene.eph.caret is .Some(c) { if c.field == name_id() { return c.at.to_u64() } }
+    s.name.selection.caret
+}
+
+// Arrow keys move the selection inside the scene only.
+priv fn pull_selection(mut s: Launcher, scene: ui.Scene<Action>) {
+    if scene.eph.selection is .Some(sel) {
+        if sel.field == name_id() { s.name.select(sel.anchor.to_u64(), sel.head.to_u64()); return }
+    }
+    if scene.eph.caret is .Some(c) {
+        if c.field == name_id() { s.name.select(c.at.to_u64(), c.at.to_u64()) }
+    }
+}
+
+/// Clicks, double and triple clicks, Shift clicks and dragging in the title field.
+/// Returns whether the event is used up. A press anywhere else keeps the draft and goes on.
+pub fn name_pointer(mut s: Launcher, mut scene: ui.Scene<Action>, ev: ui.engine.HostEvent) -> bool {
+    if ev.kind == ui.engine.EV_BLUR { s.name_held = false; return false }
+    let down = ev.kind == ui.engine.EV_DOWN
+    let up = ev.kind == ui.engine.EV_UP
+    if !down && !up && ev.kind != ui.engine.EV_MOVE { return false }
+    if !down && !s.name_held { return false }
+    let left = ui.engine.button_from_mods(ev.mods) is .Left
+    if up {
+        if left { s.name_held = false }
+        return true
+    }
+    if s.page != 0 || s.folder.len == 0 || s.drag.pressed { return false }
+    let .Some(r) = scene.rect_of(name_id()) else { return false }
+    let x = ev.a.to_f32() / 16.0
+    let y = ev.b.to_f32() / 16.0
+    if down {
+        if x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h { commit_name(mut s); return false }
+        // A damaged settings file is never written, so there is nothing to edit.
+        if !left || s.damaged { return true }
+        s.drag.consume_up = false
+        if s.naming { pull_selection(mut s, scene) }
+        let at = letter_at(mut s, mut scene, r, x)
+        begin_name(mut s)
+        s.name.press(at, x, (ev.mods & 2u32) != 0, ev.t_ns)
+        s.name_held = true
+    } else {
+        let at = letter_at(mut s, mut scene, r, x)
+        s.name.drag(at)
+    }
+    ui.dispatch(mut scene, mut s, Action.NameFocus)
+    true
+}
+
+/// Editing follows the focus: Tab or VoiceOver can enter and leave the field without a click.
+/// `before` is whether the title was edited before the event.
+pub fn sync_name(mut s: Launcher, mut scene: ui.Scene<Action>, before: bool) {
+    let focused = scene.focused() == name_id()
+    if s.naming {
+        if !focused { commit_name(mut s) }
+    } else if focused {
+        if !before {
+            begin_name(mut s)
+            s.name.select_all()
+        }
+        ui.dispatch(mut scene, mut s, if s.naming { Action.NameFocus } else { Action.NameDone })
+    }
+}
