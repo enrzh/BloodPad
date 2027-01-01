@@ -26,13 +26,17 @@ priv fn add_want(mut wanted: std.Vec<Want>, path: str, side: u32) {
     wanted.push(Want { path: path.clone(), side: side })
 }
 
+// A folder shows small pictures of its first four apps.
+priv fn want_tile(s: Launcher, mut wanted: std.Vec<Want>, row: App, big: u32, small: u32) {
+    if !row.key.starts_with("folder:") { add_want(mut wanted, row.path, big); return }
+    let inside = members(s, row.key)
+    for j in 0..std.num.min(4u64, inside.len()) { add_want(mut wanted, inside[j].path, small) }
+}
+
 priv fn want_page(s: Launcher, mut wanted: std.Vec<Want>, rows: [App], first: u64, big: u32, small: u32) {
     let start = first * s.columns
     for i in start..std.num.max(start, std.num.min(start + s.columns * s.lines, rows.len())) {
-        if rows[i].key.starts_with("folder:") {
-            let inside = members(s, rows[i].key)
-            for j in 0..std.num.min(4u64, inside.len()) { add_want(mut wanted, inside[j].path, small) }
-        } else { add_want(mut wanted, rows[i].path, big) }
+        want_tile(s, mut wanted, rows[i], big, small)
     }
 }
 
@@ -57,10 +61,8 @@ pub fn wanted_icons(s: Launcher) -> std.Vec<Want> {
     }
     if s.folder.len > 0 { want_page(s, mut wanted, s.flow.under, s.flow.under_first, big, small) }
     else if !s.flow.sheet.is_empty() { want_page(s, mut wanted, s.flow.sheet, s.flow.sheet_first, big, small) }
-    if s.drag.active && s.drag.source < s.hits.len() {
-        let row = s.hits[s.drag.source].clone()
-        if !row.key.starts_with("folder:") { add_want(mut wanted, row.path, big) }
-    }
+    // The lifted tile stays on screen after its own page is gone.
+    if s.drag.active && s.drag.source < s.hits.len() { want_tile(s, mut wanted, s.hits[s.drag.source], big, small) }
     wanted
 }
 

@@ -241,3 +241,36 @@ test "a held page and a lifted tile keep their pictures until they are let go" {
     assert !flowing(s) && !settle_icons(mut s, 4000000).is_empty()
     assert held_bytes(s) <= icon_budget(s.flow.scale) && all_wanted(s)
 }
+
+test "a dragged folder keeps its small pictures across pages until it is let go" {
+    let s = full_fixture(150, 6)
+    let _ = load_fixture(mut s, 1000000)
+    let small = std.Vec.new<Want>()
+    for want in wanted_icons(s) { if want.side < 128 { small.push(want.clone()) } }
+    // Only the four members the tile shows, not all six.
+    assert s.hits[0].key == "folder:x" && small.len() == 4
+    s.drag = GridDrag { pressed: true, active: true }
+    let now: u64 = 1000000
+    let gone: u64 = 0
+    for page in 1..4u64 {
+        turn(mut s, page)
+        s.flow.pan = 0.0
+        now += 1000000
+        gone += load_fixture(mut s, now)
+        assert held_bytes(s) <= icon_budget(s.flow.scale) && all_wanted(s)
+        for want in small { assert has_icon(s.icons, want) }
+    }
+    assert gone > 0
+    // Three pages in motion exceed the budget and still spare the lifted folder.
+    s.flow.pan = 1.5
+    now += 1000000
+    assert load_fixture(mut s, now) == 0 && held_bytes(s) > icon_budget(s.flow.scale)
+    for want in small { assert has_icon(s.icons, want) }
+    s.flow.pan = 0.0
+    assert settle_icons(mut s, now + 1000000).is_empty()
+    // Let go: off the page, its pictures are the oldest and make room again.
+    s.drag = GridDrag {}
+    assert !settle_icons(mut s, now + 2000000).is_empty()
+    assert held_bytes(s) <= icon_budget(s.flow.scale) && all_wanted(s)
+    for want in small { assert !has_icon(s.icons, want) }
+}
