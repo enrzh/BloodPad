@@ -311,3 +311,47 @@ test "drawn tiles sit where clicks look for them, also while a page passes by" {
     }
     assert scene.rect_of(ui.Id.index(ui.Id.index(ui.Id.index(track, 1).child("page"), 0), 6)) is .Some(_)
 }
+
+test "clicks wait for moving tiles but reach everything around them" {
+    let s = folder_fixture()
+    let g = desktop_layout(s, 1000.0, 600.0)
+    let x = ((1000.0f32 - g.span) * 0.5 + g.pitch * 0.5).to_i32()
+    let y = (g.margin + g.band + g.row * 0.5).to_i32()
+    navigate(mut s, 13)
+    s.dirty = false
+    s.slide = 0
+    step_flow(mut s, 16000000, false)
+    // The folder is still small. Its first cell is not where it will be.
+    assert folder_moving(s) && hand(mut s, ui.engine.EV_DOWN, x, y, 1) && !s.drag.pressed
+    assert hand(mut s, ui.engine.EV_UP, x, y, 2) && !s.request
+    assert !hand(mut s, ui.engine.EV_DOWN, 980, 20, 3) && !hand(mut s, ui.engine.EV_UP, 980, 20, 4)
+    let _ = run_frames(mut s)
+    assert !folder_moving(s) && hand(mut s, ui.engine.EV_DOWN, x, y, 5) && hand(mut s, ui.engine.EV_UP, x, y, 6)
+    assert s.request && s.hits[s.selected].name == "App A"
+    let t = motion_fixture(5)
+    t.query = "app e"
+    refilter(mut t)
+    t.dirty = false
+    step_flow(mut t, 16000000, false)
+    assert tiles_moving(t) && hand(mut t, ui.engine.EV_DOWN, x, y, 1) && hand(mut t, ui.engine.EV_UP, x, y, 2) && !t.request
+    assert !hand(mut t, ui.engine.EV_DOWN, 980, 20, 3)
+}
+
+test "a folder forms under the pointer while the page still slides in" {
+    let s = motion_fixture(18)
+    let g = desktop_layout(s, 1000.0, 600.0)
+    let left = (1000.0f32 - g.span) * 0.5
+    let y = (g.margin + g.band + g.row * 0.5 - 11.0).to_i32()
+    assert hand(mut s, ui.engine.EV_DOWN, (left + g.pitch * 0.5).to_i32(), y, 1)
+    assert hand(mut s, ui.engine.EV_MOVE, (left + g.pitch * 0.5 + 20.0).to_i32(), y, 1000)
+    s.flow.drawn = 0.06
+    assert hand(mut s, ui.engine.EV_MOVE, (left + g.pitch * 1.5 + 60.0).to_i32(), y, 2000)
+    assert s.drag.center && s.drag.mate == 1
+}
+
+test "a launch without an answer lets go of the panel" {
+    let s = motion_fixture(1)
+    assert !launch_overdue(s, 1, 9000000000)
+    s.pending = true
+    assert !launch_overdue(s, 1000000000, 5000000000) && launch_overdue(s, 1000000000, 6100000000)
+}

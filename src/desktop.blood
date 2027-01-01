@@ -314,7 +314,7 @@ pub fn folder_sheet(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId, near:
                 round_tool(s, mut v, "close", 3, "Ordner schließen", .Close)
             } else { v.text("title", if open { folder_title(s) } else { s.flow.title }, hint) }
         }
-        let tray = v.style(ui.Style { radius: 26.0, bg: .Some(ui.Color.srgb(15, 20, 33, 0.58)), clip_children: true })
+        let tray = v.style(ui.Style { radius: 26.0, bg: .Some(ui.Color.srgb(15, 20, 33, 0.86)), clip_children: true })
         let wide = v.width() * 0.88
         let page = Sheet { wide: wide, first: if open { s.first } else { s.flow.sheet_first }, pan: if open { s.flow.pan } else { 0.0 }, live: open }
         v.col("tray", ui.Box { w: .Fixed(wide), h: .Fixed(g.row * s.lines.to_f32()), align: .Center, style: tray }) { mut v =>

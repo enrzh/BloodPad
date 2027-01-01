@@ -110,7 +110,7 @@ NSString *BPDisplayName(NSURL *url, NSDictionary *info, NSArray *languages, NSSt
 static id scanLock(void) { return BPScanLock.class; }
 static NSMutableDictionary<NSString *, NSArray *> *parsedApps;
 static NSArray *parsedLanguages;
-static uint64_t parseCount;
+static uint64_t parseCount, forgotten;
 uint64_t BPParseCount(void) { @synchronized (scanLock()) { return parseCount; } }
 uint64_t BPParsedApps(void) { @synchronized (scanLock()) { return parsedApps.count; } }
 
@@ -128,6 +128,7 @@ static NSString *bundleStamp(NSString *path) {
 // A row of a scan, or NSNull for a bundle the launcher does not show.
 static id parsedApp(NSURL *url, NSString *appPath) {
     NSString *stamp = bundleStamp(appPath);
+    uint64_t round;
     NSArray *languages = NSLocale.preferredLanguages;
     @synchronized (scanLock()) {
         if (![parsedLanguages isEqual:languages]) { parsedApps = [NSMutableDictionary dictionary]; parsedLanguages = languages; }
@@ -135,6 +136,7 @@ static id parsedApp(NSURL *url, NSString *appPath) {
         // The program can lose its permission without any of these dates changing.
         if ([known[0] isEqual:stamp] && !access([known[2] fileSystemRepresentation], X_OK)) return known[1];
         parseCount++;
+        round = forgotten;
     }
     id row = NSNull.null;
     NSDictionary *info = application(appPath);
@@ -157,6 +159,8 @@ static id parsedApp(NSURL *url, NSString *appPath) {
     }
     @synchronized (scanLock()) {
         // Bundles the launcher does not show are cheap to read and can become valid any time.
+        // What was read before a requested refresh must not come back after it.
+        if (round != forgotten) return row;
         if (info) parsedApps[appPath] = @[stamp, row,
             [appPath stringByAppendingFormat:@"/Contents/MacOS/%@", info[@"CFBundleExecutable"]]];
         else [parsedApps removeObjectForKey:appPath];
@@ -165,7 +169,7 @@ static id parsedApp(NSURL *url, NSString *appPath) {
 }
 
 // A requested refresh reads everything again, including names inside unchanged bundles.
-void bp_forget(void) { @synchronized (scanLock()) { [parsedApps removeAllObjects]; } }
+void bp_forget(void) { @synchronized (scanLock()) { [parsedApps removeAllObjects]; forgotten++; } }
 
 // Forget bundles below a completely read root that are gone.
 static void forgetMissing(NSString *root, NSSet *seen) {

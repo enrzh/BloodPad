@@ -43,9 +43,19 @@ priv fn reduced_motion() -> bool needs { MacApps } {
 priv fn load_icons(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, MacApps } {
     let wanted = wanted_icons(s)
     fetch_icons(mut sh, mut s, wanted, wanted.len())
-    touch_icons(mut s.icons, wanted, MacApps.ticks())
-    for near in nearby_icons(s) { wanted.push(Want { path: near.path.clone(), side: near.side }) }
-    for id in evict_icons(mut s.icons, wanted, ICON_BUDGET) { sh.release_image(id) }
+    let now = MacApps.ticks()
+    touch_icons(mut s.icons, nearby_icons(s), now - 1)
+    touch_icons(mut s.icons, wanted, now)
+    for id in evict_icons(mut s.icons, wanted, icon_budget(s.flow.scale)) { sh.release_image(id) }
+}
+
+// One picture of a neighbouring page. False when nothing is missing or the budget is full.
+priv fn load_nearby(mut sh: ui.Window, mut s: Launcher) -> bool needs { ui.WindowHost, MacApps } {
+    let nearby = nearby_icons(s)
+    let gone = std.Vec.new<ui.ImageId>()
+    let room = room_nearby(mut s.icons, wanted_icons(s), nearby, icon_budget(s.flow.scale), mut gone)
+    for id in gone { sh.release_image(id) }
+    room && fetch_icons(mut sh, mut s, nearby, 1) > 0
 }
 
 priv fn fetch_icons(mut sh: ui.Window, mut s: Launcher, wanted: [Want], most: u64) -> u64 needs { ui.WindowHost, MacApps } {
@@ -308,6 +318,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     // When to let go of the full-screen surfaces of the hidden panel. The last frames
     // must have left the GPU, otherwise they stay allocated.
     let drain: u64 = 0
+    let sent: u64 = 0
     s.refresh = false
     let visible = true
     let empty = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
@@ -327,6 +338,8 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
         if s.refresh && !s.loading {
             release_all(mut jobs)
             MacApps.forget()
+            // Publish and load every picture again, even if no bundle changed.
+            s.digest = 0
             jobs = scan_all()
             s.refresh = false
             s.loading = true
@@ -345,7 +358,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                 s.pending = MacApps.launch(std.bytes.of_str(s.hits[s.selected].path)) == 1
                 s.failed = !s.pending
                 // Step aside at once like the system does. A failure brings the panel back.
-                if s.pending { s.flow.shown = false }
+                if s.pending { s.flow.shown = false; sent = MacApps.ticks() }
                 if s.failed { ui.dispatch(mut scene, mut s, Action.Focus) }
                 scene.invalidate()
             }
@@ -354,6 +367,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             let state = MacApps.launch_state()
             if completed_launch(mut s, state) { previous = 0; s.closing = true; s.flow.shown = false }
             if state < 0 { s.pending = false; s.failed = true; s.flow.shown = true; ui.dispatch(mut scene, mut s, Action.Focus) }
+            if launch_overdue(s, sent, MacApps.ticks()) { s.closing = true }
         }
         if visible && s.drag.active { edge_tick(mut s, MacApps.ticks()); scene.invalidate() }
         if visible && (s.page == 3 || s.page == 5) && s.badges.is_empty() { load_badges(mut sh, mut s); scene.invalidate() }
@@ -381,7 +395,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
         else if drain != 1 && MacApps.ticks() >= drain { MacApps.surfaces(0); drain = 1 }
         let busy = visible && (flowing(s) || s.slide != 0)
         // Prepare the neighbouring pages one picture at a time between frames.
-        if visible && nearby && !busy && !s.closing { nearby = fetch_icons(mut sh, mut s, nearby_icons(s), 1) > 0 }
+        if visible && nearby && !busy && !s.closing { nearby = load_nearby(mut sh, mut s) }
         let delay: u64 = if visible && (busy || scene.wants_frame_now()) { 8 } else if visible && nearby { 1 }
             else if s.loading || quiet || s.pending || s.drag.active { 16 } else if visible { 250 } else if drain == 1 { 1000 } else { 520 }
         let count = sh.poll_window(delay, mut events, mut scene, ui.OutlineText {})

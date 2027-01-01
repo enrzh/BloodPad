@@ -77,6 +77,30 @@ pub fn nearby_icons(s: Launcher) -> std.Vec<Want> {
     wanted
 }
 
+/// Sharper screens need more pixels for the same pages.
+pub fn icon_budget(scale: f32) -> u64 {
+    let n: f32 = if scale > 2.0 { 2.0 } else if scale < 1.0 { 1.0 } else { scale }
+    (ICON_BUDGET.to_f32() * n * n).to_u64()
+}
+
+/// Makes room for the next missing picture of a neighbouring page, never beyond the
+/// budget. Returns whether it may be loaded.
+pub fn room_nearby(mut icons: std.Vec<Icon>, wanted: [Want], nearby: [Want], budget: u64, mut gone: std.Vec<ui.ImageId>) -> bool {
+    for near in nearby {
+        if has_icon(icons, near) { continue }
+        let need = icon_bytes(near.side)
+        if need > budget { return false }
+        let keep = std.Vec.new<Want>()
+        for want in wanted { keep.push(want.clone()) }
+        for want in nearby { keep.push(want.clone()) }
+        for id in evict_icons(mut icons, keep, budget - need) { gone.push(id) }
+        let total: u64 = 0
+        for icon in icons { total += icon_bytes(icon.side) }
+        return total + need <= budget
+    }
+    false
+}
+
 pub fn has_icon(icons: [Icon], want: Want) -> bool {
     for icon in icons { if icon.side == want.side && icon.path == want.path { return true } }
     false

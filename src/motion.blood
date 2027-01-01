@@ -81,6 +81,17 @@ pub fn tiles_moving(s: Launcher) -> bool {
     false
 }
 
+/// The folder is drawn too far from its final place to tell its tiles apart.
+/// Before its first frame (zoom 0) the pending redraw holds clicks back instead.
+pub fn folder_moving(s: Launcher) -> bool {
+    if s.folder.len > 0 { s.flow.zoom > 0.0 && s.flow.zoom < 0.7 } else { s.flow.zoom > 0.15 }
+}
+
+/// A launch the system never answers must not keep the invisible panel active.
+pub fn launch_overdue(s: Launcher, since: u64, now: u64) -> bool {
+    s.pending && now > since && now - since > 5000000000
+}
+
 pub fn flowing(s: Launcher) -> bool {
     if s.flow.pan != 0.0 && !s.flow.held { return true }
     if s.flow.open != (if s.flow.shown { 1.0f32 } else { 0.0f32 }) { return true }

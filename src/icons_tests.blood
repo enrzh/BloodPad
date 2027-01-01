@@ -108,3 +108,22 @@ test "a background scan waits for hands, launches and edits" {
     s.flow.held = true
     assert !can_publish(s)
 }
+
+test "neighbouring pages are prepared only inside the budget" {
+    assert icon_budget(1.0) == ICON_BUDGET && icon_budget(2.0) == 4 * ICON_BUDGET && icon_budget(0.0) == ICON_BUDGET
+    let icons = std.Vec.new<Icon>()
+    icons.push(picture("/A.app", 128, 1, 9))
+    icons.push(picture("/Old.app", 128, 2, 1))
+    let wanted = [Want { path: "/A.app", side: 128 }]
+    let nearby = [Want { path: "/B.app", side: 128 }, Want { path: "/C.app", side: 128 }]
+    let gone = std.Vec.new<ui.ImageId>()
+    // The oldest far picture makes room.
+    assert room_nearby(mut icons, wanted, nearby, 2 * 65536, mut gone)
+    assert gone.len() == 1 && gone[0].raw == 2 && icons.len() == 1
+    icons.push(picture("/B.app", 128, 3, 8))
+    assert !room_nearby(mut icons, wanted, nearby, 2 * 65536, mut gone)
+    assert gone.len() == 1 && icons.len() == 2
+    assert !room_nearby(mut icons, wanted, nearby, 100, mut gone)
+    icons.push(picture("/C.app", 128, 4, 8))
+    assert !room_nearby(mut icons, wanted, nearby, 9 * 65536, mut gone) && icons.len() == 3
+}
