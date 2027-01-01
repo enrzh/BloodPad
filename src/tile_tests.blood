@@ -66,8 +66,8 @@ test "the frame keeps its distance to picture and title on all four sides, in ev
                     let bottom = art.y + art.h - margin
                     assert same(art.y + margin - f.y, g.pad) && same(art.w, g.icon) && same(art.h, g.icon)
                     assert g.pad >= FRAME_PAD - 0.01
-                    // One centre for both corners. Only a whole title that no such frame can hold widens it, see below.
-                    if !mode.0 || mode.1 != ALL_LINES { assert same(left - f.x, g.pad) && same(f.x + f.w - right, g.pad) }
+                    // One centre for both corners.
+                    assert same(left - f.x, g.pad) && same(f.x + f.w - right, g.pad)
                     assert same(left - f.x, f.x + f.w - right)
                     if scene.rect_of(id.child("name")) is .Some(name) {
                         assert mode.0
@@ -201,7 +201,19 @@ test "pictures sit at the same height in a row and the drop zone follows their m
     }
 }
 
-test "fewer lines leave larger pictures, and whole titles are never cut" {
+// Whether a concentric frame around a picture of 32 points or more could hold the whole title.
+priv fn some_frame_holds(s: Launcher, title: str, w: f32, h: f32) -> bool {
+    let g = desktop_layout(s, w, h)
+    for n in 1..13u32 {
+        let high = (g.row - 4.0 - 2.0 * FRAME_PAD - 1.0 - n.to_f32() * TITLE_LINE) / ((1.0 + BODY) * 0.5)
+        let icon = smaller(128.0, smaller(high, (g.pitch - 8.0 - 2.0 * FRAME_PAD) / BODY))
+        if icon < 32.0 { break }
+        if wrap_title(title, icon * BODY + 2.0 * FRAME_PAD - 2.0 * TITLE_INSET, 0).len() <= n.to_u64() { return true }
+    }
+    false
+}
+
+test "fewer lines leave larger pictures, and whole titles are only cut if no frame can hold them" {
     for (w, h) in SIZES {
         let sides = std.Vec.new<f32>()
         for mode in MODES {
@@ -212,7 +224,10 @@ test "fewer lines leave larger pictures, and whole titles are never cut" {
             sides.push(g.icon)
             if mode.0 && mode.1 != ALL_LINES { assert g.titles == mode.1 }
             if mode.0 && mode.1 == ALL_LINES {
-                for line in wrap_title(LONG, g.label, g.titles) { assert title_width(line) <= g.label }
+                // The frame never gets wider for a title, so one that no number of lines can hold ends with "…".
+                let lines = wrap_title(LONG, g.label, g.titles)
+                for i in 0..lines.len() - 1 { assert title_width(lines[i]) <= g.label }
+                if title_width(lines[lines.len() - 1]) > g.label { assert !some_frame_holds(grid, LONG, w, h) }
             }
         }
         for i in 1..4u64 { assert sides[i] <= sides[i - 1] }
@@ -394,14 +409,11 @@ test "the corners of frame, picture, folder and tray are concentric in every mod
                     assert outer <= smaller(f.w, f.h) * 0.5
                     // The band is as wide at the sides as above the picture, and across the corner.
                     let middle = padding * 1.41421356 + cut(inner, g.body) - cut(outer, smaller(f.w, f.h))
-                    if mode.0 && mode.1 == ALL_LINES { assert f.w - g.body >= 2.0 * padding - 0.02 }
-                    else {
-                        let left = art.x + (art.w - g.body) * 0.5 - f.x
-                        assert same(left, padding) && same(f.w - g.body - left, padding)
-                        // The centres of both arcs, from the corner of the frame.
-                        assert same(outer, left + inner) && same(outer, padding + inner)
-                        assert middle > padding * 0.85 && middle < padding * 1.12
-                    }
+                    let left = art.x + (art.w - g.body) * 0.5 - f.x
+                    assert same(left, padding) && same(f.w - g.body - left, padding)
+                    // The centres of both arcs, from the corner of the frame.
+                    assert same(outer, left + inner) && same(outer, padding + inner)
+                    assert middle > padding * 0.85 && middle < padding * 1.12
                     if inside {
                         let tray = drawn_radius(scene, ui.key("pad").child("sheet").child("tray"))
                         assert same(tray, outer + TRAY_PAD + 2.0)
@@ -463,13 +475,15 @@ test "a name changes the frame only if whole titles are shown" {
         for i in 0..s.apps.len() { s.apps[i].name = "TV" }
         s.groups[0].title = "TV"
         let after = desktop_layout(s, 1440.0, 900.0)
+        // More lines may make the frame smaller, never wider.
+        assert before.wide <= after.wide && same(before.wide, before.body + 2.0 * before.pad) && same(after.wide, after.body + 2.0 * after.pad)
         if !mode.0 || mode.1 != ALL_LINES { assert after.wide == before.wide && after.high == before.high && after.corner == before.corner && after.icon == before.icon }
     }
     // The longest common German name needs no second line in the default grid of a full HD screen.
     assert title_width("Systemeinstellungen") <= desktop_layout(tiles(1920.0, 1080.0, (true, 1), false), 1920.0, 1080.0).label
 }
 
-test "whole titles keep the frame concentric too, unless no such frame can hold them" {
+test "whole titles of common length wrap in a concentric frame" {
     for (w, h) in [(1280.0f32, 800.0f32), (1440.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
         for inside in [false, true] {
             let s = tiles(w, h, (true, ALL_LINES), inside)
@@ -478,6 +492,32 @@ test "whole titles keep the frame concentric too, unless no such frame can hold 
             let g = desktop_layout(s, w, h)
             assert same((g.wide - g.body) * 0.5, g.pad) && same(g.corner, g.body * ICON_CORNER + g.pad)
             for line in wrap_title("Systemeinstellungen", g.label, g.titles) { assert title_width(line) <= g.label }
+        }
+    }
+}
+
+test "a long name wraps inside the concentric frame and never widens it" {
+    for (w, h) in SIZES {
+        // Words, and one word that has to be broken.
+        for name in [LONG, "Donaudampfschifffahrtsgesellschaft", "微信开发者工具微信开发者工具微信开发者工具"] {
+            for inside in [false, true] {
+                let s = tiles(w, h, (true, ALL_LINES), inside)
+                s.groups[0].title = "TV"
+                for i in 0..s.apps.len() { s.apps[i].name = "TV" }
+                let short = desktop_layout(s, w, h)
+                s.apps[1].name = name.clone()
+                refilter(mut s)
+                let g = desktop_layout(s, w, h)
+                assert g.titles > 1 && g.wide <= short.wide
+                assert same((g.wide - g.body) * 0.5, g.pad) && same(g.corner, g.body * ICON_CORNER + g.pad)
+                assert same(g.label, g.wide - 2.0 * TITLE_INSET)
+                let lines = wrap_title(name, g.label, g.titles)
+                assert lines.len() > 1 && lines.len() <= g.titles.to_u64()
+                for i in 0..lines.len() - 1 { assert title_width(lines[i]) <= g.label }
+                if title_width(lines[lines.len() - 1]) > g.label { assert !some_frame_holds(s, name, w, h) }
+                // On a full HD screen even the single long word is there as a whole.
+                if h == 1080.0 && name != LONG { assert title_width(lines[lines.len() - 1]) <= g.label }
+            }
         }
     }
 }
