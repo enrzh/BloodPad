@@ -109,6 +109,55 @@ test "no frame in an open folder comes near the rim of its tray" {
     }
 }
 
+test "pages moving through a folder never show a frame cut off at its rim" {
+    for (w, h) in SIZES {
+        for mode in MODES {
+            let s = tiles(w, h, mode, true)
+            let count = s.columns * s.lines
+            let scene = ui.Scene.open<Action>(4096, w, h)
+            defer scene.close()
+            scene.prefer(.Instant)
+            let shell = ui.FakeShell {}
+            for first in [0u64, s.lines] {
+                s.first = first
+                // The selected tile once in the first and once in the last column.
+                for column in [0u64, s.columns - 1] {
+                    s.selected = std.num.min(s.hits.len() - 1, first * s.columns + column)
+                    for pan: f32 in [0.0f32, 0.01, 0.03, 0.2, 0.5, 0.9, 0.99, -0.01, -0.03, -0.2, -0.5, -0.9, -0.99] {
+                        s.flow.pan = pan
+                        scene.invalidate()
+                        let _ = scene.step(s, mut shell, ui.OutlineText {})
+                        let .Some(tray) = scene.rect_of(ui.key("pad").child("sheet").child("tray")) else { assert false; return }
+                        let track = ui.key("pad").child("sheet").child("tray").child("grid").child("track")
+                        let seen: u64 = 0
+                        for i in 0..s.hits.len() {
+                            let k = i % count
+                            let id = ui.Id.index(ui.Id.index(ui.Id.index(track, i / count).child("page"), k), i).child("frame")
+                            let .Some(f) = scene.rect_of(id) else { continue }
+                            let node = scene.slab.v.decl.find(id)
+                            assert node is .Some(_)
+                            let shown = scene.slab.shown.style[(node ?? 0u32).to_u64()].opacity
+                            if pan == 0.0 { assert shown == 1.0 }
+                            if shown <= 0.0 { continue }
+                            seen += 1
+                            assert f.x - tray.x >= 5.99 && tray.x + tray.w - f.x - f.w >= 5.99
+                        }
+                        if pan == 0.0 { assert seen == (if first == 0 { count } else { s.hits.len() - count }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "a tile fades before it reaches the rim of the folder, and only there" {
+    // At rest in the first column, half way out, at the limit and past it, on both sides.
+    assert rim_light(20.0, 100.0, 880.0, 20.0) == 1.0 && rim_light(760.0, 100.0, 880.0, 20.0) == 1.0
+    assert same(rim_light(13.0, 100.0, 880.0, 20.0), 0.5) && same(rim_light(767.0, 100.0, 880.0, 20.0), 0.5)
+    assert rim_light(RIM_GAP, 100.0, 880.0, 20.0) == 0.0 && rim_light(880.0 - 100.0 - RIM_GAP, 100.0, 880.0, 20.0) == 0.0
+    assert rim_light(-50.0, 100.0, 880.0, 20.0) == 0.0 && rim_light(300.0, 100.0, 880.0, 20.0) == 1.0
+}
+
 test "frame, folder and tray have continuous corners and a hairline" {
     let s = tiles(1440.0, 900.0, (true, 1), true)
     let scene = ui.Scene.open<Action>(4096, 1440.0, 900.0)

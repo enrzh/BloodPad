@@ -31,6 +31,8 @@ pub const TRAY_PAD: f32 = 14.0
 pub const BODY: f32 = 0.81
 /// The small pictures on a folder, as a part of its size.
 pub const MINI: f32 = 0.35
+/// No moving tile is seen closer than this to the sides of an open folder.
+pub const RIM_GAP: f32 = 6.0
 const FRAME_RADIUS: f32 = 24.0
 // Concentric with a frame in the corner.
 const TRAY_RADIUS: f32 = 40.0
@@ -136,26 +138,38 @@ priv fn tile_image(s: Launcher, mut v: ui.View<Action>, row: App, size: f32) {
     }
 }
 
+/// How much of a tile shows while its page slides through an open folder: all of it from its resting
+/// distance `rest` to the side on, nothing at RIM_GAP. So the rim never cuts through a frame.
+pub fn rim_light(x: f32, wide: f32, tray: f32, rest: f32) -> f32 {
+    ui.clamp01((smaller(x, tray - x - wide) - RIM_GAP) / std.num.max(1.0f32, rest - RIM_GAP))
+}
+
 // One page or folder as it is drawn. Only the live one reacts and glides.
 priv struct Sheet {
     wide: f32
     first: u64
     pan: f32
     live: bool
+    // An open folder has a rim, the grid leaves through the edge of the screen.
+    rim: bool
 }
 
-priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, item: u64, page: Sheet, grow: f32, glow: f32, g: DesktopLayout, label: ui.StyleId) {
+priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, item: u64, page: Sheet, grow: f32, glow: f32, x: f32, g: DesktopLayout, label: ui.StyleId) {
     let active = page.live && !s.drag.active && selection_shown(s) && item == s.selected
     let size = ease(grow)
     let lines = if g.titles == 0 { std.Vec.new<str>() } else { wrap_title(row.name, g.label, g.titles) }
     let (wide, high) = frame_size(g, lines)
+    // `x` is where the cell starts on the sheet. The frame is centred in it.
+    let inset = (g.pitch - 2.0 * CELL_SIDE - wide) * 0.5
+    // Half a point less than the resting distance, so that rounding never dims a resting tile.
+    let light = if page.rim { rim_light(x + inset, wide, page.wide, (page.wide - g.span) * 0.5 + CELL_SIDE - 0.5) } else { 1.0 }
     // No clipping here: it would cut the continuous corners to plain arcs.
     let surface = v.style(ui.Style {
         radius: FRAME_RADIUS, squircle: true, border_w: if glow > 0.0 { 2.0 } else if active { 1.0 } else { 0.0 },
         border: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.95 * glow } else { 0.22 })),
         bg: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.38 * glow } else if active { 0.12 } else { 0.0 })),
         hover_bg: if page.live { .Some(ui.Color.srgb(255, 255, 255, if active { 0.15 } else { 0.07 })) } else { .None },
-        inherit_hover: true, scale: 0.7 + 0.3 * size, opacity: size
+        inherit_hover: true, scale: 0.7 + 0.3 * size, opacity: size * light
     })
     let above = ui.Insets { left: 0.0, right: 0.0, top: ui.nonneg_f32(g.top - CELL_RIM), bottom: 0.0, specified: true }
     let inner = ui.Insets { left: 0.0, right: 0.0, top: ui.nonneg_f32(FRAME_PAD - (g.icon - g.body) * 0.5), bottom: 0.0, specified: true }
@@ -257,6 +271,7 @@ priv fn draw_page(s: Launcher, mut v: ui.View<Action>, rows: [App], n: u64, page
     let start = n * s.lines * s.columns
     let moving = page.live && n * s.lines == s.first && s.flow.mark_first == s.first && s.flow.mark_folder == s.folder
     let left = (page.wide - g.span) * 0.5 + CELL_SIDE
+    let away = n.to_f32() - (page.first / s.lines).to_f32() + page.pan
     for k in 0..s.columns * s.lines {
         let slot = start + k
         if slot >= rows.len() { break }
@@ -273,7 +288,7 @@ priv fn draw_page(s: Launcher, mut v: ui.View<Action>, rows: [App], n: u64, page
         }
         let inset = ui.Insets { left: ui.nonneg_f32(left + x * g.pitch), top: ui.nonneg_f32(CELL_RIM + y * g.row), right: 0.0, bottom: 0.0, specified: true }
         v.row_ix(k, ui.Box { w: .Fill, h: .Fill, pad: inset }) { mut v =>
-            tile(s, mut v, rows[item], item, page, grow, glow, g, label)
+            tile(s, mut v, rows[item], item, page, grow, glow, left + x * g.pitch + away * page.wide, g, label)
         }
     }
 }
@@ -354,14 +369,14 @@ pub fn desktop(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId) {
         }
     }
     if inside {
-        let page = Sheet { wide: v.width(), first: s.flow.under_first, pan: 0.0, live: false }
+        let page = Sheet { wide: v.width(), first: s.flow.under_first, pan: 0.0, live: false, rim: false }
         draw_grid(s, mut v, s.flow.under, page, g)
         v.col("footer", ui.Box { h: .Fixed(g.band), justify: .Center, align: .Center }) { mut v =>
             if pages_of(s, s.flow.under) > 1 { dots(s, mut v, s.flow.under, page) }
         }
         return
     }
-    let page = Sheet { wide: v.width(), first: s.first, pan: s.flow.pan, live: true }
+    let page = Sheet { wide: v.width(), first: s.first, pan: s.flow.pan, live: true, rim: false }
     draw_grid(s, mut v, s.hits, page, g)
     footer(s, mut v, s.hits, page, g.band, hint)
 }
@@ -401,7 +416,7 @@ pub fn folder_sheet(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId, near:
         }
         let tray = v.style(ui.Style { radius: TRAY_RADIUS, squircle: true, border_w: 1.0, border: .Some(folder_rim()), bg: .Some(folder_tray()), clip_children: true })
         let wide = v.width() * 0.88
-        let page = Sheet { wide: wide, first: if open { s.first } else { s.flow.sheet_first }, pan: if open { s.flow.pan } else { 0.0 }, live: open }
+        let page = Sheet { wide: wide, first: if open { s.first } else { s.flow.sheet_first }, pan: if open { s.flow.pan } else { 0.0 }, live: open, rim: true }
         v.col("tray", ui.Box { w: .Fixed(wide), h: .Fixed(g.row * s.lines.to_f32() + 2.0 * TRAY_PAD), align: .Center, justify: .Center, style: tray }) { mut v =>
             if open { draw_grid(s, mut v, s.hits, page, g) } else { draw_grid(s, mut v, s.flow.sheet, page, g) }
         }
