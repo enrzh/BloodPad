@@ -4,7 +4,7 @@ Package {
     src: "src"
     caps: []
     ffi: Ffi {
-        symbols: ["bp_panel", "bp_event", "bp_previous", "bp_active", "bp_colors", "bp_check", "bp_checked", "bp_release_page", "bp_records", "bp_add", "bp_save", "bp_load", "bp_badge", "bp_badge_pixels", "bp_menu", "bp_front", "bp_info", "bp_seconds", "bp_ticks", "bp_measurement", "bp_begin", "bp_ready", "bp_result", "bp_symbol", "bp_pixels", "bp_tile", "bp_digest", "bp_forget", "bp_fade", "bp_surfaces", "bp_launch", "bp_launch_state", "bp_detach", "bp_scan", "bp_count", "bp_read", "bp_release"]
+        symbols: ["bp_panel", "bp_event", "bp_previous", "bp_active", "bp_colors", "bp_check", "bp_checked", "bp_release_page", "bp_records", "bp_add", "bp_save", "bp_load", "bp_badge", "bp_badge_pixels", "bp_menu", "bp_menu_moves", "bp_front", "bp_info", "bp_seconds", "bp_ticks", "bp_measurement", "bp_begin", "bp_ready", "bp_result", "bp_symbol", "bp_pixels", "bp_tile", "bp_digest", "bp_forget", "bp_fade", "bp_surfaces", "bp_launch", "bp_launch_state", "bp_detach", "bp_scan", "bp_count", "bp_read", "bp_release"]
         macos: Link {
             c_sources: ["native/BloodPad.m"]
             c_flags: ["-fobjc-arc"]

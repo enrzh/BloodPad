@@ -445,6 +445,17 @@ pub fn context_choice(mut s: Launcher, choice: i32) {
     if choice == 1 { activate_tile(mut s) }
 }
 
+// Moves are numbered from MENU_MOVE in the order of menu_moves.
+pub const MENU_MOVE: i32 = 100
+
+pub fn context_result(mut s: Launcher, choice: i32, moves: [Move]) {
+    let open = s.page == 4
+    context_choice(mut s, choice)
+    if !open || choice < MENU_MOVE { return }
+    let index = (choice - MENU_MOVE).to_u64()
+    if index < moves.len() { move_selected(mut s, moves[index].key) }
+}
+
 pub fn hide_current(mut s: Launcher) {
     if s.page != 4 || s.selected >= s.hits.len() || s.damaged { return }
     if s.hits[s.selected].key.starts_with("folder:") { return }

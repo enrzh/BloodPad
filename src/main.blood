@@ -511,7 +511,14 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                 s.quit = true
             }
             if s.page == 4 {
-                context_choice(mut s, MacApps.menu(if s.damaged { 0 } else { 1 }))
+                let moves = menu_moves(s)
+                let rows = MacApps.records()
+                for item in moves {
+                    MacApps.add(rows, std.bytes.of_str(item.label), std.bytes.of_str(if item.key.starts_with("folder:") { "folder" } else { "new" }), std.bytes.of_str(""))
+                }
+                MacApps.menu_moves(rows)
+                MacApps.release(rows)
+                context_result(mut s, MacApps.menu(if s.damaged { 0 } else { 1 }), moves)
                 scene.invalidate()
                 if MacApps.active() != 0 { ui.dispatch(mut scene, mut s, Action.Focus) }
             }

@@ -60,7 +60,11 @@ int32_t bp_badge(uint32_t style);
 int32_t bp_badge_pixels(uint32_t style, uint8_t *out, size_t capacity);
 // Main thread. Tracks a native context menu at the pointer until it closes.
 // 0 dismissed, 1 open, 2 hide. Hiding is disabled when can_hide is 0.
+// 100 + n is row n of bp_menu_moves.
 int32_t bp_menu(int32_t can_hide);
+// Main thread. Destinations for the next bp_menu only, as records: field 0 the label,
+// field 1 "folder" for an existing folder or "new" for an app to start a folder with.
+void bp_menu_moves(const BPData *rows);
 int32_t bp_front(void);
 void bp_panel(int32_t state);
 int32_t bp_event(void);

@@ -98,7 +98,26 @@ pub fn group_drop(mut s: Launcher) {
     let source = s.hits[s.drag.source].key.clone()
     let target = s.hits[if s.drag.active { s.drag.mate } else { s.drag.target }].key.clone()
     remember_order(mut s)
+    let key = put_together(mut s, source, target)
+    s.drag = GridDrag {}
+    refilter(mut s)
+    select_key(mut s, key)
+}
+
+// Puts an app into a folder, or together with another app into a new one, and returns
+// that folder. Every key keeps exactly one place, and no folder keeps a single app.
+priv fn put_together(mut s: Launcher, source: str, target: str) -> str {
     reveal(mut s.order, source)
+    for i in 0..s.groups.len() {
+        if !contains_key(s.groups[i].members, source) { continue }
+        reveal(mut s.groups[i].members, source)
+        if s.groups[i].members.len() == 1 {
+            let rest = s.groups[i].members[0].clone()
+            for j in 0..s.order.len() { if s.order[j] == s.groups[i].key { s.order[j] = rest.clone() } }
+            let _ = s.groups.try_remove(i)
+        }
+        break
+    }
     let key = target.clone()
     if target.starts_with("folder:") {
         for i in 0..s.groups.len() {
@@ -115,9 +134,69 @@ pub fn group_drop(mut s: Launcher) {
             if s.order[i] == target { s.order[i] = key.clone() }
         }
     }
-    s.drag = GridDrag {}
+    key
+}
+
+/// A destination in the context menu: a folder, or an app to start a new folder with.
+pub struct Move { key: str, label: str }
+
+// Folders often keep their first name. Their apps tell equal ones apart.
+priv fn folder_label(s: Launcher, row: App, rows: [App]) -> str {
+    let same: u64 = 0
+    for other in rows { if other.key.starts_with("folder:") && other.name == row.name { same += 1 } }
+    let label = row.name.clone()
+    if same < 2 { return label }
+    let inside = members(s, row.key)
+    label.push(" (")
+    for i in 0..std.num.min(2u64, inside.len()) {
+        if i > 0 { label.push(", ") }
+        label.push(inside[i].name)
+    }
+    label.push(if inside.len() > 2 { ", …)" } else { ")" })
+    label
+}
+
+/// Where the selected app can go: the other folders in grid order, then single apps by name.
+pub fn menu_moves(s: Launcher) -> std.Vec<Move> {
+    let moves = std.Vec.new<Move>()
+    if s.damaged || s.selected >= s.hits.len() { return moves }
+    let key = s.hits[s.selected].key.clone()
+    if key.starts_with("folder:") { return moves }
+    let rows = ordered_apps(s)
+    for row in rows {
+        if !row.key.starts_with("folder:") { continue }
+        let own = false
+        for group in s.groups { if group.key == row.key && contains_key(group.members, key) { own = true } }
+        if !own { moves.push(Move { key: row.key.clone(), label: folder_label(s, row, rows) }) }
+    }
+    for row in s.apps {
+        if row.key == key || grouped(s.groups, row.key) { continue }
+        let gone = false
+        for item in s.hidden { if item.key == row.key { gone = true; break } }
+        if !gone { moves.push(Move { key: row.key.clone(), label: row.name.clone() }) }
+    }
+    moves
+}
+
+/// Carries out a choice from menu_moves for the selected app. The page stays where it is.
+pub fn move_selected(mut s: Launcher, target: str) {
+    if s.page != 0 || s.damaged || s.editing_order || s.selected >= s.hits.len() { return }
+    let source = s.hits[s.selected].key.clone()
+    if source.starts_with("folder:") || source == target { return }
+    remember_order(mut s)
+    // A folder that loses its second to last app closes like any other.
+    if s.folder.len > 0 {
+        let stays = s.hits.len() > 1
+        for group in s.groups { if group.key == s.folder && group.members.len() < 3 { stays = false } }
+        if !stays { leave_folder(mut s) }
+    }
+    let place = s.selected
+    let key = put_together(mut s, source, target)
     refilter(mut s)
-    select_key(mut s, key)
+    if s.hits.is_empty() { return }
+    s.selected = std.num.min(place, s.hits.len() - 1)
+    s.first = page_row(s)
+    if !target.starts_with("folder:") { select_key(mut s, key) }
 }
 
 pub fn extract_member(mut s: Launcher) {

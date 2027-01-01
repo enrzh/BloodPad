@@ -21,6 +21,34 @@ pub struct GridDrag {
     gap: u64 = 0
     reached: u64 = 0
     mate: u64 = 0
+    // How close the pointer came to the middle of its cell since `reached`.
+    near: f32 = 0.0
+}
+
+// A tile rests this long under the pointer before it makes room. Folders wait longer,
+// they are usually the destination and not in the way.
+const GAP_NS: u64 = 120000000
+const FOLDER_GAP_NS: u64 = 300000000
+// Two apps need a short rest to become a folder, a quick drop still sorts.
+const STACK_NS: u64 = 250000000
+
+/// Whether a dragged app belongs to the tile whose picture is dx, dy away. An existing
+/// folder takes most of its cell, an app its picture. A tile once aimed at holds on to
+/// the pointer a little longer, so a shaky hand doesn't lose it.
+pub fn in_drop_zone(g: DesktopLayout, folder: bool, held: bool, dx: f32, dy: f32) -> bool {
+    let reach: f32 = if folder { if held { 0.76 } else { 0.64 } } else if held { 0.57 } else { 0.5 }
+    // The rim on both sides stays free for sorting.
+    let wide = smaller(g.icon * reach, g.pitch * (if held { 0.44 } else { 0.38 }))
+    let high = g.icon * reach
+    dx >= -wide && dx <= wide && dy >= -high && dy <= high
+}
+
+// Armed means: letting go now puts the app into the folder. The highlight shows the same.
+priv fn arm_drop(mut s: Launcher, now: u64) {
+    if !s.drag.active || !s.drag.center { return }
+    if s.hits[s.drag.mate].key.starts_with("folder:") || (now >= s.drag.entered && now - s.drag.entered >= STACK_NS) {
+        s.drag.armed = true
+    }
 }
 
 // Only the visible slots rotate. Hidden and temporarily absent keys keep their places.
@@ -121,14 +149,13 @@ priv fn tile_in_flight(s: Launcher, w: f32, h: f32, x: f32, y: f32) -> bool {
 }
 
 pub fn edge_tick(mut s: Launcher, now: u64) {
-    if s.drag.active && s.drag.center && now >= s.drag.entered && now - s.drag.entered >= 450000000 {
-        s.drag.armed = true
-    }
+    arm_drop(mut s, now)
     // Neighbours make room once the pointer rests on a cell, not while it passes
     // or aims at the middle of a tile.
     if s.drag.active && !s.drag.center && s.drag.gap != s.drag.target && s.drag.target < s.hits.len() &&
-        now >= s.drag.reached && now - s.drag.reached >= 120000000 {
-        s.drag.gap = s.drag.target
+        now >= s.drag.reached {
+        let folder = s.hits[slot_item(s, s.drag.target)].key.starts_with("folder:")
+        if now - s.drag.reached >= (if folder { FOLDER_GAP_NS } else { GAP_NS }) { s.drag.gap = s.drag.target }
     }
     if !s.drag.active || s.drag.locked || s.drag.edge == 0 { return }
     if now < s.drag.since || now - s.drag.since < 400000000 { return }
@@ -155,7 +182,6 @@ priv fn track_drag(mut s: Launcher, w: f32, h: f32, x: f32, y: f32, now: u64) {
     s.drag.y = y
     let old = s.drag.target
     s.drag.target = grid_slot(s, w, h, x, y, true)
-    if old != s.drag.target { s.drag.reached = now }
     let edge: i32 = 0
     if x >= 0.0 && x < w && y >= 0.0 && y < h {
         if x < 36.0 { edge = -1 }
@@ -164,12 +190,21 @@ priv fn track_drag(mut s: Launcher, w: f32, h: f32, x: f32, y: f32, now: u64) {
     let index = grid_slot(s, w, h, x, y, false)
     let center = false
     let mate = slot_item(s, index)
+    let g = desktop_layout(s, w, h)
+    let across = x - (w - g.span) * 0.5 - s.flow.drawn * page_width(s, w)
     if edge == 0 && s.folder.len == 0 && index < s.hits.len() && mate != s.drag.source &&
         !s.hits[s.drag.source].key.starts_with("folder:") {
-        let g = desktop_layout(s, w, h)
-        let dx = x - (w - g.span) * 0.5 - s.flow.drawn * page_width(s, w) - ((index % s.columns).to_f32() + 0.5) * g.pitch
+        let dx = across - ((index % s.columns).to_f32() + 0.5) * g.pitch
         let dy = y - g.margin - g.band - ((index / s.columns - s.first).to_f32() + 0.5) * g.row + 11.5
-        center = dx * dx + dy * dy <= g.icon * g.icon * 0.12
+        center = in_drop_zone(g, s.hits[mate].key.starts_with("folder:"), s.drag.center && s.drag.mate == mate, dx, dy)
+    }
+    // Neighbours wait while the pointer still heads for the middle of a tile, and start
+    // over when it leaves one. Otherwise the tile would slip away right before the drop.
+    let off = across - ((s.drag.target % s.columns).to_f32() + 0.5) * g.pitch
+    let near = if off < 0.0 { -off } else { off }
+    if old != s.drag.target || (s.drag.center && !center) || near < s.drag.near - 4.0 {
+        s.drag.reached = now
+        s.drag.near = near
     }
     if !center || !s.drag.center || s.drag.mate != mate {
         s.drag.entered = now
@@ -177,6 +212,7 @@ priv fn track_drag(mut s: Launcher, w: f32, h: f32, x: f32, y: f32, now: u64) {
     }
     s.drag.center = center
     s.drag.mate = mate
+    arm_drop(mut s, now)
     if edge != s.drag.edge {
         s.drag.edge = edge
         s.drag.since = now

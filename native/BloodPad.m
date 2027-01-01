@@ -755,14 +755,45 @@ NSMenu *BPTileMenu(id target, BOOL canHide) {
     return menu;
 }
 
+static NSString *rowText(NSDictionary *row, NSNumber *field) {
+    return [[NSString alloc] initWithData:row[field] encoding:NSUTF8StringEncoding] ?: @"";
+}
+
+// "Move to folder" between open and hide. Tag 100 + n stands for row n.
+void BPAddMoves(NSMenu *menu, id target, NSArray *rows) {
+    if (!rows.count) return;
+    NSMenu *places = [[NSMenu alloc] initWithTitle:@""], *partners = [[NSMenu alloc] initWithTitle:@""];
+    places.autoenablesItems = partners.autoenablesItems = NO;
+    [rows enumerateObjectsUsingBlock:^(NSDictionary *row, NSUInteger index, BOOL *stop) {
+        NSMenu *list = [rowText(row, @1) isEqual:@"folder"] ? places : partners;
+        NSMenuItem *item = [list addItemWithTitle:rowText(row, @0) action:@selector(pick:) keyEquivalent:@""];
+        item.tag = 100 + (NSInteger)index;
+        item.target = target;
+    }];
+    if (partners.numberOfItems) {
+        if (places.numberOfItems) [places addItem:NSMenuItem.separatorItem];
+        [places addItemWithTitle:@"Neuer Ordner mit" action:NULL keyEquivalent:@""].submenu = partners;
+    }
+    NSMenuItem *entry = [[NSMenuItem alloc] initWithTitle:@"In Ordner verschieben" action:NULL keyEquivalent:@""];
+    entry.submenu = places;
+    [menu insertItem:entry atIndex:2];
+    [menu insertItem:NSMenuItem.separatorItem atIndex:3];
+}
+
+static NSArray *menuMoves;
+void bp_menu_moves(const BPData *rows) { menuMoves = [(__bridge NSArray *)rows copy]; }
+
 static BPPanelEvents *events;
 // The menu owns the keyboard while it tracks. Escape must close only the menu.
 static BOOL menuOpen;
 int32_t bp_menu(int32_t canHide) {
+    NSArray *moves = menuMoves;
+    menuMoves = nil;
     if (!NSThread.isMainThread || !NSApp.active) return 0;
     @autoreleasepool {
         BPMenuTarget *target = [BPMenuTarget new];
         NSMenu *menu = BPTileMenu(target, canHide != 0);
+        BPAddMoves(menu, target, moves);
         menu.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         menuOpen = YES;
         [menu popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil];

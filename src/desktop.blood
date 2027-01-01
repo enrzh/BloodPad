@@ -81,15 +81,13 @@ priv struct Sheet {
     live: bool
 }
 
-priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, slot: u64, item: u64, page: Sheet, grow: f32, g: DesktopLayout, label: ui.StyleId) {
-    // The partner for a folder lights up under the lifted icon.
-    let target = page.live && s.drag.active && s.drag.center && slot == s.drag.target
-    let active = if s.drag.active { target } else { page.live && item == s.selected }
+priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, item: u64, page: Sheet, grow: f32, glow: f32, g: DesktopLayout, label: ui.StyleId) {
+    let active = page.live && !s.drag.active && item == s.selected
     let size = ease(grow)
     let surface = v.style(ui.Style {
-        radius: 21.0, border_w: if target { 3.0 } else if active { 1.0 } else { 0.0 },
-        border: .Some(ui.Color.srgb(255, 255, 255, if target { 0.95 } else { 0.15 })),
-        bg: .Some(ui.Color.srgb(255, 255, 255, if target && s.drag.armed { 0.55 } else if target { 0.24 } else if active { 0.09 } else { 0.0 })),
+        radius: 21.0, border_w: if glow > 0.0 { 3.0 } else if active { 1.0 } else { 0.0 },
+        border: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.95 * glow } else { 0.15 })),
+        bg: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.38 * glow } else if active { 0.09 } else { 0.0 })),
         hover_bg: if page.live { .Some(ui.Color.srgb(255, 255, 255, 0.12)) } else { .None },
         scale: 0.7 + 0.3 * size, opacity: size, clip_children: true
     })
@@ -97,7 +95,9 @@ priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, slot: u64, item: u64
         if !page.live || !s.drag.active || item != s.drag.source {
             // macOS dims an icon while the button is down.
             let held = page.live && s.drag.pressed && !s.drag.active && item == s.drag.source
-            let press = v.style(ui.Style { opacity: if held { 0.55 } else { 1.0 } })
+            // The tile that takes the dragged app comes forward on a folder plate.
+            let press = v.style(ui.Style { opacity: if held { 0.55 } else { 1.0 }, scale: 1.0 + 0.08 * glow,
+                radius: g.icon * 0.22, bg: .Some(ui.Color.srgb(214, 225, 247, 0.34 * glow)) })
             v.col("art", ui.Box { w: .Fixed(g.icon), h: .Fixed(g.icon), style: press }) { mut v =>
                 tile_image(s, mut v, row, g.icon)
             }
@@ -122,9 +122,14 @@ pub fn lifted_icon(s: Launcher, mut v: ui.View<Action>) {
         right: 0.0, bottom: 0.0, specified: true }
     let glass = v.style(ui.Style { radius: side * 0.23, bg: .Some(ui.Color.srgb(24, 31, 57, 0.76)),
         border_w: 1.5, border: .Some(ui.Color.srgb(255, 255, 255, 0.65)) })
+    // Over a folder the icon shrinks and lets the destination show.
+    let glow = drop_glow(s)
+    let pose = v.style(ui.Style { scale: 1.0 - 0.42 * glow, opacity: 1.0 - 0.12 * glow })
     v.col("pointer", ui.Box { h: .Fill, pad: inset }) { mut v =>
-        v.col("lifted", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: glass }) { mut v =>
-            tile_image(s, mut v, s.hits[s.drag.source], size)
+        v.col("pose", ui.Box { w: .Fixed(side), h: .Fixed(side), style: pose }) { mut v =>
+            v.col("lifted", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: glass }) { mut v =>
+                tile_image(s, mut v, s.hits[s.drag.source], size)
+            }
         }
     }
 }
@@ -182,14 +187,16 @@ priv fn draw_page(s: Launcher, mut v: ui.View<Action>, rows: [App], n: u64, page
         let x = (k % s.columns).to_f32()
         let y = (k / s.columns).to_f32()
         let grow: f32 = 1.0
+        let glow: f32 = 0.0
         if moving && k < s.flow.spots.len() && s.flow.spots[k].key == rows[item].key && (!s.drag.active || item != s.drag.source) {
             x += s.flow.spots[k].dx
             y += s.flow.spots[k].dy
             grow = s.flow.spots[k].grow
+            glow = s.flow.spots[k].glow
         }
         let inset = ui.Insets { left: ui.nonneg_f32(left + x * g.pitch), top: ui.nonneg_f32(2.0 + y * g.row), right: 0.0, bottom: 0.0, specified: true }
         v.row_ix(k, ui.Box { w: .Fill, h: .Fill, pad: inset }) { mut v =>
-            tile(s, mut v, rows[item], slot, item, page, grow, g, label)
+            tile(s, mut v, rows[item], item, page, grow, glow, g, label)
         }
     }
 }

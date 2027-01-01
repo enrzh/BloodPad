@@ -139,6 +139,44 @@ static void checkMenu(void) {
     CHECK(!bp_menu(1)); // Never tracks while another app is active.
 }
 
+extern void BPAddMoves(NSMenu *, id, NSArray *);
+static void addMove(BPData *rows, const char *label, const char *kind) {
+    bp_add(rows, (const uint8_t *)label, strlen(label), (const uint8_t *)kind, strlen(kind), (const uint8_t *)"", 0);
+}
+static void checkMoves(void) {
+    BPMenuProbe *probe = [BPMenuProbe new];
+    BPData *rows = bp_records();
+    NSMenu *plain = BPTileMenu(probe, YES);
+    BPAddMoves(plain, probe, (__bridge NSArray *)rows);
+    CHECK(plain.numberOfItems == 3); // Nowhere to go, no entry.
+    addMove(rows, "Büro", "folder");
+    addMove(rows, "Spiele", "folder");
+    addMove(rows, "Kalender", "new");
+    NSMenu *menu = BPTileMenu(probe, YES);
+    BPAddMoves(menu, probe, (__bridge NSArray *)rows);
+    CHECK(menu.numberOfItems == 5 && menu.itemArray[1].isSeparatorItem && menu.itemArray[3].isSeparatorItem);
+    CHECK(menu.itemArray[0].tag == 1 && menu.itemArray[4].tag == 2);
+    NSMenu *places = menu.itemArray[2].submenu;
+    CHECK(menu.itemArray[2].enabled && places.numberOfItems == 4 && places.itemArray[2].isSeparatorItem);
+    CHECK([places.itemArray[0].title isEqual:@"Büro"] && places.itemArray[1].enabled);
+    [places performActionForItemAtIndex:1];
+    CHECK(probe.tag == 101);
+    NSMenu *partners = places.itemArray[3].submenu;
+    CHECK(partners.numberOfItems == 1 && [partners.itemArray[0].title isEqual:@"Kalender"]);
+    [partners performActionForItemAtIndex:0];
+    CHECK(probe.tag == 102);
+    bp_release(rows);
+    // Without folders only a new one is on offer.
+    rows = bp_records();
+    addMove(rows, "Kalender", "new");
+    menu = BPTileMenu(probe, YES);
+    BPAddMoves(menu, probe, (__bridge NSArray *)rows);
+    CHECK(menu.itemArray[2].submenu.numberOfItems == 1 && menu.itemArray[2].submenu.itemArray[0].submenu);
+    bp_menu_moves(rows);
+    bp_release(rows);
+    CHECK(!bp_menu(1));
+}
+
 extern int BPPanelKey(BOOL, BOOL, BOOL, NSUInteger, NSUInteger);
 // Exercise the real event handlers without registering observers or opening windows.
 @interface BPTestInput : NSObject
@@ -388,6 +426,7 @@ int main(void) {
         checkSymbols();
         checkAppIcons();
         checkMenu();
+        checkMoves();
         checkCompositionEscape();
         checkReopenAcrossFocusLoss();
         checkDigest();
