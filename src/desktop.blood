@@ -91,20 +91,19 @@ pub fn desktop_layout(s: Launcher, w: f32, h: f32) -> DesktopLayout {
     let f = framing(widest, highest, least, titles)
     if whole {
         // More lines leave a smaller picture and a narrower frame. Take the first one that holds every title. If
-        // there is none, the one with the most room for text: the frame never gets wider for a title.
-        let most: f32 = 0.0
-        let n: u32 = 1
-        while n <= fit {
+        // there is none, the one that cuts the fewest titles, and of those the one with the largest picture.
+        // Two lines win over one that cuts as many, so this is never less than the setting with two lines. The frame never gets wider for a title.
+        let fewest: u64 = 0
+        for n in 1..fit + 1 {
             let next = framing(widest, highest, least, n)
             let label = next.wide - 2.0 * TITLE_INSET
-            let holds = title_rows(s, label) <= n
-            if holds || label * n.to_f32() > most {
-                most = label * n.to_f32()
+            let cut = cut_titles(s, label, n)
+            if n == 1 || cut < fewest || n == 2 && cut == fewest {
+                fewest = cut
                 titles = n
                 f = next
             }
-            if holds { break }
-            n += 1
+            if cut == 0 { break }
         }
     }
     let body = f.icon * BODY

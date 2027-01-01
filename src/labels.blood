@@ -113,3 +113,19 @@ pub fn title_rows(s: Launcher, width: f32) -> u32 {
     }
     most
 }
+
+/// How many titles in the grid and its folders need more than `lines` lines of this width.
+pub fn cut_titles(s: Launcher, width: f32, lines: u32) -> u64 {
+    let cut: u64 = 0
+    for row in s.apps {
+        if title_width(row.name) <= width || wrap_title(row.name, width, 0).len() <= lines.to_u64() { continue }
+        let hidden = false
+        for other in s.hidden { if other.key == row.key { hidden = true; break } }
+        if !hidden { cut += 1 }
+    }
+    for group in s.groups {
+        if title_width(group.title) <= width || wrap_title(group.title, width, 0).len() <= lines.to_u64() { continue }
+        if !members(s, group.key).is_empty() { cut += 1 }
+    }
+    cut
+}
