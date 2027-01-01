@@ -129,6 +129,15 @@ priv fn shortcut_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, ink
     }
 }
 
+pub fn space_text(problem: SpaceProblem) -> str {
+    match problem {
+        .None => ""
+        .Blocked => "Spotlight nutzt ⌘Leertaste vielleicht noch. Hier ausschalten."
+        .Refused => "⌘Leertaste ist belegt. Hier freigeben, dann erneut versuchen."
+        .Unrestored => "Spotlight bekam ⌘Leertaste nicht zurück. Hier einschalten."
+    }
+}
+
 priv fn icon_choices(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: Inks) {
     let cell = (g.body - 16.0) / 4.0
     let size = smaller(76.0, cell - 12.0)
@@ -214,7 +223,15 @@ priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.S
         }
     } else {
         section(mut v, "key-title", say(s, "Tastaturkurzbefehl"), inks)
-        v.col("key-group", ui.Box { style: group }) { mut v => shortcut_row(s, mut v, g, inks) }
+        v.col("key-group", ui.Box { style: group }) { mut v =>
+            shortcut_row(s, mut v, g, inks)
+            divider(mut v, "after-keys")
+            switch_row(s, mut v, "command-space", say(s, "Spotlight (⌘Leertaste) ersetzen"), say(s, "Beim Ausschalten bekommt Spotlight das Kürzel zurück."), s.command_space, .ToggleCommandSpace, inks)
+            if !(s.space_problem is .None) {
+                divider(mut v, "after-space")
+                button_row(mut v, "keyboard", say(s, "Kurzbefehle von macOS"), say(s, space_text(s.space_problem)), say(s, "Öffnen …"), 88.0, .KeyboardSettings, inks)
+            }
+        }
         note(mut v, "key-note", say(s, "Öffnet BloodPad aus jeder App."), inks)
         v.col("app-group", ui.Box { style: group }) { mut v =>
             if s.loading { v.row("scan", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(12.0, 0.0)) { mut v => labels(mut v, say(s, "App-Liste"), say(s, "Apps werden eingelesen …"), inks) } }

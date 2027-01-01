@@ -68,7 +68,7 @@ test "settings pages speak both languages without leftovers" {
                 s.hidden.push(app("m", "/M.app", "Mail"))
                 if step == 0 { s.hidden.clear() }
                 if step == 1 { s.newer = true; s.last = 5; s.stamp = "1/1/27"; s.result = "Neue Version 2.0" }
-                if step == 2 { s.checking = true; s.loading = true; s.conflict = true }
+                if step == 2 { s.checking = true; s.loading = true; s.conflict = true; s.space_problem = .Blocked }
                 switch_page(mut s, page)
                 let text = drawn(s)
                 assert text.contains(say(s, page_title(page)))
@@ -79,6 +79,10 @@ test "settings pages speak both languages without leftovers" {
                 }
                 if page == 1 && step == 0 {
                     for de in ["Tastaturkurzbefehl", "BloodPad öffnen", "Aus", "App-Liste", "Neu einlesen", "BloodPad beenden", "Beenden", "Einstellungen schließen"] { assert text.contains(say(s, de)) }
+                }
+                if page == 1 {
+                    assert text.contains(if en { "Replace Spotlight (⌘Space)" } else { "Spotlight (⌘Leertaste) ersetzen" })
+                    for de in ["Kurzbefehle von macOS", space_text(.Blocked)] { assert text.contains(say(s, de)) == (step == 2) }
                 }
                 if page == 2 && step == 1 { assert text.contains(if en { "Show · Mail" } else { "Einblenden · Mail" }) }
                 if page == 3 && step == 0 { assert text.contains(if en { "Not checked yet" } else { "Noch nicht geprüft" }) }

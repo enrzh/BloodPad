@@ -5,7 +5,7 @@ namespace bloodpad
 // change of the system language never leaves the two languages mixed.
 
 /// A text that ends with a space stands in front of a name, number or date.
-pub const PHRASES: [(str, str); 64] = [
+pub const PHRASES: [(str, str); 70] = [
     // Status
     ("Einstellungen beschädigt oder unlesbar. Datei bleibt unverändert.", "Settings are damaged or unreadable. The file was left unchanged."),
     ("Einstellungen konnten nicht gespeichert werden.", "Settings could not be saved."),
@@ -38,6 +38,12 @@ pub const PHRASES: [(str, str); 64] = [
     ("BloodPad öffnen", "Open BloodPad"),
     ("Aus", "Off"),
     ("Öffnet BloodPad aus jeder App.", "Opens BloodPad from any app."),
+    ("Spotlight (⌘Leertaste) ersetzen", "Replace Spotlight (⌘Space)"),
+    ("Beim Ausschalten bekommt Spotlight das Kürzel zurück.", "Spotlight gets the shortcut back when you turn this off."),
+    ("Kurzbefehle von macOS", "macOS shortcuts"),
+    ("Spotlight nutzt ⌘Leertaste vielleicht noch. Hier ausschalten.", "Spotlight may still use ⌘Space. Turn it off here."),
+    ("⌘Leertaste ist belegt. Hier freigeben, dann erneut versuchen.", "⌘Space is already taken. Free it here, then try again."),
+    ("Spotlight bekam ⌘Leertaste nicht zurück. Hier einschalten.", "Spotlight did not get ⌘Space back. Turn it on here."),
     ("App-Liste", "App list"),
     ("Einige Ordner waren nicht lesbar.", "Some folders could not be read."),
     ("Sucht nach neuen und entfernten Apps.", "Looks for new and removed apps."),

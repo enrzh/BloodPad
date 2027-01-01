@@ -100,6 +100,14 @@ BPData *bp_checked(void);
 BPData *bp_decode(const uint8_t *, size_t);
 // Opens Sparkle's update dialog, else the release page.
 int32_t bp_release_page(void);
+// Main thread. Spotlight's ⌘Space, entry 64 of com.apple.symbolichotkeys. Change -1 only reads, 0 switches
+// Spotlight's shortcut off, 1 on. Nothing is written if it is already so, other entries stay as they are.
+// Returns 1 if Spotlight has ⌘Space (after change 1: if its shortcut is on), 0 if not, -1 if the entry
+// is unreadable or the change did not take effect. An empty location is the real setting, which only the
+// app bundle of BloodPad reaches; tests pass the absolute path of a property list.
+int32_t bp_spotlight(int32_t change, const uint8_t *location, size_t length);
+// Main thread. Opens the keyboard page of System Settings.
+int32_t bp_keyboard_settings(void);
 #ifdef __cplusplus
 }
 #endif

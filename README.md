@@ -20,7 +20,7 @@ BloodPad is written in Blood, with a thin Objective-C bridge to AppKit. No accou
 - **Fluid paging.** Trackpad swipes, mouse wheel, page dots and arrow keys all work.
 - **Full keyboard control.** Find and open any app without touching the mouse.
 - **Hidden apps.** Right-click an app to keep it out of the grid and search.
-- **Optional global shortcut.** ⌃⌥B or ⌃⌥P, off by default.
+- **Optional global shortcut.** ⌃⌥B or ⌃⌥P, or ⌘Space in place of Spotlight. All off by default.
 - **English and German.** The interface is German if that is your first preferred language in macOS, and English otherwise.
 - **Native feel.** System icons, window material and context menus, with support for Reduce Motion.
 
@@ -72,6 +72,7 @@ open .blood/build/BloodPad.app
 | Hide an app | Right-click it and choose **Hide from BloodPad** |
 | Open settings | Press ⌘, or click the gear, or choose **BloodPad → Settings…** in the menu bar |
 | Check for a new version | Choose **BloodPad → Check for Updates…** in the menu bar, or Settings → About & Updates |
+| Open BloodPad with ⌘Space | Settings → General → Replace Spotlight (⌘Space). Press it again to close |
 | Hide the gear | Settings → Appearance → Hide Settings button |
 | Go back one step | Press Escape |
 | Quit | Settings → General → Quit |
@@ -135,8 +136,15 @@ Settings are written atomically to `~/Library/Application Support/BloodPad/setti
 
 - `BloodPad1` is the basic format, `BloodPad2` adds the app order and `BloodPad3` adds folders. All three remain readable, but older versions of BloodPad may not read newer formats.
 - A hidden settings button is stored as the extension record `settings-button`, `v1`, `hidden`. Without it the button is shown.
+- ⌘Space is stored as `command-space`, `v1`, `on`. While BloodPad owes Spotlight its shortcut, there is also `spotlight-shortcut`, `v1`, `restore`.
 - Missing apps and unknown extension records are preserved.
 - If the file is damaged or has an unknown version, BloodPad shows a warning and does not overwrite it. Back it up before repairing it by hand.
+
+### Replacing Spotlight
+
+The switch turns off Spotlight's own shortcut (entry 64 of `com.apple.symbolichotkeys`), lets the system helper `activateSettings -u` apply that and registers ⌘Space as a Carbon hotkey. It needs no extra permission. Only the switch of that entry changes, and not at all if Spotlight is already off or on other keys.
+
+Quitting BloodPad does not bring Spotlight's shortcut back; turning the switch off does, if it was on before. **Turn it off before you delete BloodPad**, or switch Spotlight on again under System Settings → Keyboard → Keyboard Shortcuts → Spotlight. If macOS refuses a step, the settings say so and link to that page.
 
 ### Updates
 
@@ -172,6 +180,8 @@ Declared in [`native/BloodPad.h`](native/BloodPad.h). Input paths are absolute U
 | `bp_icon` | Main thread. System icon as PNG in row 0, field 3. NULL on failure. The pixel size is not guaranteed. |
 | `bp_symbol` | Main thread. System symbol as 64 × 64 RGBA8. |
 | `bp_open` | Main thread. 0 rejects without a callback. 1 promises exactly one callback on the main queue; keep the context valid until then. Error text is valid only during the callback. Success does not confirm that the app took focus. |
+| `bp_spotlight` | Main thread. Reads (−1) or switches (0, 1) Spotlight's shortcut. 1 on, 0 off, −1 unreadable or without effect. The real setting only from the app bundle, otherwise a property list at the given path. |
+| `bp_keyboard_settings` | Main thread. Opens the keyboard page of System Settings. |
 | `bp_launch`, `bp_launch_state`, `bp_detach` | One launch at a time through `bp_open`. State 0 pending, 1 success, −1 failure. `bp_detach` forgets the pending result without cancelling the launch. |
 | `bp_panel`, `bp_event`, `bp_previous`, `bp_active`, `bp_front` | Panel events in order, whether BloodPad is active, and the process IDs used to hand focus back. `bp_panel` also adds **Settings…** (⌘,) and, if Sparkle is in the bundle, **Check for Updates…** to the app menu. No global key monitors. |
 | `bp_fade` | Main thread. Panel opacity from 0 to 1. Below 0.05, clicks pass through. |

@@ -134,6 +134,17 @@ test "deactivation clears modal state even during pending launch" {
     assert s.page == 0 && !s.pending && s.saved_columns == 0
 }
 
+test "command space toggles like the Dock icon, the other hotkey only opens" {
+    let key = ui.engine.HostEvent { kind: ui.engine.EV_HOTKEY, mods: 0, a: 2, b: 0, t_ns: 7 }
+    let space = panel_hotkey(key)
+    assert space.kind == ui.EV_REOPEN && space.t_ns == 7 && !settings_request(space)
+    assert reopen_visible(false, space.kind) && !reopen_visible(true, space.kind)
+    let other = panel_hotkey(ui.engine.HostEvent { a: 1, ..key })
+    assert other.kind == ui.engine.EV_HOTKEY && other.a == 1 && reopen_visible(true, other.kind)
+    let typed = panel_hotkey(ui.engine.HostEvent { kind: ui.engine.EV_KEY, ..key })
+    assert typed.kind == ui.engine.EV_KEY && typed.a == 2
+}
+
 test "hotkey reopen cancels a queued close before the next poll" {
     let s = launcher()
     navigate(mut s, 27)

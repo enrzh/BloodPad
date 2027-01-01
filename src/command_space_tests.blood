@@ -1,0 +1,165 @@
+namespace bloodpad
+
+// Everything here works on files in a folder of its own, never on the settings of BloodPad or macOS.
+
+priv fn spotlight(keys: str) -> i32 needs { MacApps } { MacApps.spotlight(-1, std.bytes.of_str(keys)) }
+
+priv fn stored(file: str) -> Launcher needs { MacApps } {
+    let s = launcher()
+    if MacApps.load(std.bytes.of_str(file)) is .Some(data) {
+        assert decode_settings(mut s, data)
+        MacApps.release(data)
+    } else { assert false }
+    s
+}
+
+test "command space is off by default and survives a round trip" {
+    provide { MacApps } {
+        let scene = ui.Scene.open<Action>(1024, 960.0, 680.0)
+        defer scene.close()
+        let s = launcher()
+        assert !s.command_space && !s.spotlight_owed
+        let old = encode_settings(s)
+        assert MacApps.count(old) == 2
+        ui.dispatch(mut scene, mut s, Action.ToggleCommandSpace)
+        assert s.command_space && s.save && !s.command_space_applied && s.hotkey == 0
+        s.spotlight_owed = true
+        // A later value is kept, not understood.
+        s.extensions.push(ExtraRecord { tag: "command-space", field: "v2", value: "left" })
+        let on = encode_settings(s)
+        let next = launcher()
+        assert decode_settings(mut next, on) && next.command_space && next.spotlight_owed && next.extensions.len() == 1
+        // Loaded but not registered yet, so the first pass does it.
+        assert !next.command_space_applied
+        ui.dispatch(mut scene, mut next, Action.ToggleCommandSpace)
+        assert !next.command_space && next.save
+        assert decode_settings(mut next, old) && !next.command_space && !next.spotlight_owed
+        MacApps.release(old)
+        MacApps.release(on)
+    }
+}
+
+test "Spotlight loses command space once, also over a restart, and gets it back with the switch" {
+    provide { MacApps, std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bloodpad")?
+        let file = std.text.concat(dir.path(), "/settings.plist")
+        let keys = std.text.concat(dir.path(), "/keys.plist")
+        let s = launcher()
+        s.command_space = true
+        assert spotlight(keys) == 1
+        assert take_command_space(mut s, file, keys) && spotlight(keys) == 0
+        // Remembered on disk before Spotlight was touched.
+        let next = stored(file)
+        assert next.command_space && next.spotlight_owed
+        command_space_registered(mut s, true, keys)
+        assert s.command_space && s.command_space_applied && s.space_problem is .None
+        // The next start finds Spotlight off and must not take that for the user's choice.
+        assert take_command_space(mut next, file, keys) && !next.save
+        command_space_registered(mut next, true, keys)
+        assert next.spotlight_owed && spotlight(keys) == 0
+        next.command_space = false
+        release_command_space(mut next, keys)
+        assert !next.spotlight_owed && !next.command_space_applied && next.save && spotlight(keys) == 1
+        dir.close()?
+    }
+}
+
+test "a Spotlight shortcut that was already off stays off" {
+    provide { MacApps, std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bloodpad")?
+        let file = std.text.concat(dir.path(), "/settings.plist")
+        let keys = std.text.concat(dir.path(), "/keys.plist")
+        assert MacApps.spotlight(0, std.bytes.of_str(keys)) == 0
+        let s = launcher()
+        s.command_space = true
+        assert take_command_space(mut s, file, keys) && !s.spotlight_owed
+        command_space_registered(mut s, true, keys)
+        s.command_space = false
+        release_command_space(mut s, keys)
+        assert spotlight(keys) == 0 && s.space_problem is .None
+        dir.close()?
+    }
+}
+
+test "a refused hotkey switches back and returns command space to Spotlight" {
+    provide { MacApps, ui.WindowHost, std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bloodpad")?
+        let file = std.text.concat(dir.path(), "/settings.plist")
+        let keys = std.text.concat(dir.path(), "/keys.plist")
+        // Without a host behind it, this window refuses every hotkey.
+        let sh = ui.Window.headless_with(.Dark, .FloatingPanel {}, ui.Capabilities.none())
+        let s = launcher()
+        sync_command_space(mut s, mut sh, file, keys)
+        assert !s.save && s.space_problem is .None
+        s.command_space = true
+        sync_command_space(mut s, mut sh, file, keys)
+        assert !s.command_space && !s.command_space_applied && !s.spotlight_owed && s.save
+        assert s.space_problem is .Refused && spotlight(keys) == 1
+        // Settled: the next pass neither tries again nor writes.
+        s.save = false
+        sync_command_space(mut s, mut sh, file, keys)
+        assert !s.save && s.space_problem is .Refused
+        // Registered already: nothing to do. Switched off: given back once.
+        s.command_space = true
+        assert take_command_space(mut s, file, keys)
+        command_space_registered(mut s, true, keys)
+        s.save = false
+        sync_command_space(mut s, mut sh, file, keys)
+        assert !s.save && s.command_space_applied && spotlight(keys) == 0
+        s.command_space = false
+        sync_command_space(mut s, mut sh, file, keys)
+        assert !s.command_space_applied && spotlight(keys) == 1 && s.space_problem is .None
+        dir.close()?
+    }
+}
+
+test "a blocked change keeps the hotkey, says so and stays owed" {
+    provide { MacApps, std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bloodpad")?
+        let file = std.text.concat(dir.path(), "/settings.plist")
+        // Reads as the default, but cannot be written.
+        let keys = std.text.concat(dir.path(), "/missing/keys.plist")
+        let s = launcher()
+        s.command_space = true
+        assert take_command_space(mut s, file, keys)
+        command_space_registered(mut s, true, keys)
+        assert s.command_space_applied && s.command_space && s.space_problem is .Blocked
+        // An unreadable entry is never changed, and the debt is kept.
+        let broken = std.text.concat(dir.path(), "/settings.plist")
+        s.command_space = false
+        release_command_space(mut s, broken)
+        assert s.spotlight_owed && s.space_problem is .Unrestored
+        // The next start says so again, or makes up for it.
+        s.space_problem = .None
+        settle_command_space(mut s, broken)
+        assert s.spotlight_owed && s.space_problem is .Unrestored
+        let works = std.text.concat(dir.path(), "/keys.plist")
+        assert MacApps.spotlight(0, std.bytes.of_str(works)) == 0
+        settle_command_space(mut s, works)
+        assert !s.spotlight_owed && s.space_problem is .None && spotlight(works) == 1
+        // While the switch is on, nothing is given back.
+        s.command_space = true
+        s.spotlight_owed = true
+        assert MacApps.spotlight(0, std.bytes.of_str(works)) == 0
+        settle_command_space(mut s, works)
+        assert s.spotlight_owed && spotlight(works) == 0
+        dir.close()?
+    }
+}
+
+test "Spotlight is left alone when BloodPad cannot remember it" {
+    provide { MacApps, std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bloodpad")?
+        let keys = std.text.concat(dir.path(), "/keys.plist")
+        let s = launcher()
+        s.command_space = true
+        assert !take_command_space(mut s, "relative.plist", keys)
+        assert !s.command_space && !s.spotlight_owed && s.write_error && spotlight(keys) == 1
+        s = launcher()
+        s.command_space = true
+        s.damaged = true
+        assert !take_command_space(mut s, std.text.concat(dir.path(), "/settings.plist"), keys)
+        assert !s.command_space && !s.spotlight_owed && spotlight(keys) == 1
+        dir.close()?
+    }
+}

@@ -210,6 +210,11 @@ pub const SETTINGS_REQUEST: i32 = -5
 
 pub fn settings_request(ev: ui.engine.HostEvent) -> bool { ev.kind == ui.EV_REOPEN && ev.a == SETTINGS_REQUEST }
 
+/// ⌘Space opens and closes like a click on the Dock icon, as it does with Spotlight. ⌃⌥B and ⌃⌥P only open.
+pub fn panel_hotkey(ev: ui.engine.HostEvent) -> ui.engine.HostEvent {
+    if ev.kind == ui.engine.EV_HOTKEY && ev.a == COMMAND_SPACE.to_i32() { ui.engine.HostEvent { kind: ui.EV_REOPEN, a: 0, ..ev } } else { ev }
+}
+
 pub fn append_panel_event(mut batch: std.Vec<ui.engine.HostEvent>, signal: i32) {
     let empty = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     if signal == 1 { batch.push(ui.engine.HostEvent { kind: ui.EV_REOPEN, ..empty }) }
@@ -314,6 +319,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     let s = launcher()
     s.english = MacApps.english(std.bytes.of_str("")) == 1
     restore(mut s)
+    settle_command_space(mut s, "")
     let _ = sh.set_dock_icon_visible(true)
     let (width, height) = position(mut sh, mut s, 960.0, 680.0)
     fit_desktop(mut s, width, height)
@@ -353,7 +359,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     paint(mut sh, mut scene, mut s)
     ui.dispatch(mut scene, mut s, Action.Focus)
     while !s.quit {
-        let changed = s.save || s.check_now || s.checking || s.open_page || s.apply_icon
+        let changed = s.save || s.check_now || s.checking || s.open_page || s.apply_icon || s.command_space != s.command_space_applied
         sync_preferences(mut s, mut sh)
         index_titles(mut s)
         if changed || s.checking { scene.invalidate() }
@@ -431,7 +437,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             append_panel_event(mut batch, signal)
             signal = MacApps.panel_event()
         }
-        for i in 0..count { batch.push(events[i]) }
+        for i in 0..count { batch.push(panel_hotkey(events[i])) }
         for ev in batch {
             if ev.kind == ui.engine.EV_QUIT { s.quit = true; break }
             let reopen = ev.kind == ui.engine.EV_HOTKEY || ev.kind == ui.EV_REOPEN
@@ -572,6 +578,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     for id in s.badges { if !id.is_none() { sh.release_image(id) } }
     for id in s.symbols { if !id.is_none() { sh.release_image(id) } }
     if s.applied != 0 { let _ = sh.unregister_hotkey(1) }
+    if s.command_space_applied { let _ = sh.unregister_hotkey(COMMAND_SPACE) }
     0u8
 }
 

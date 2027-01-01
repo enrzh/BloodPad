@@ -80,6 +80,8 @@ pub fn encode_settings(s: Launcher) -> std.ffi.Ptr<()> needs { MacApps } {
     }
     if s.solid { record(data, "icon-style", "v1", "solid") }
     if s.hide_settings_button { record(data, "settings-button", "v1", "hidden") }
+    if s.command_space { record(data, "command-space", "v1", "on") }
+    if s.spotlight_owed { record(data, "spotlight-shortcut", "v1", "restore") }
     for extra in s.extensions { record(data, extra.tag, extra.field, extra.value) }
     data
 }
@@ -105,6 +107,8 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
     let order = std.Vec.new<str>()
     let solid = false
     let hide_settings_button = false
+    let command_space = false
+    let spotlight_owed = false
     let extras = std.Vec.new<ExtraRecord>()
     let groups = std.Vec.new<Folder>()
     let folders = std.Vec.new<str>()
@@ -117,6 +121,10 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
                 solid = true
             } else if tag == "settings-button" && middle == "v1" && value == "hidden" {
                 hide_settings_button = true
+            } else if tag == "command-space" && middle == "v1" && value == "on" {
+                command_space = true
+            } else if tag == "spotlight-shortcut" && middle == "v1" && value == "restore" {
+                spotlight_owed = true
             } else if tag == "tile-style" && middle == "v1" && value == "blood" {
                 // Retired option for the tiles inside the pad.
             } else {
@@ -161,6 +169,8 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
     for group in groups { if group.members.len() < 2 { return false } }
     s.solid = solid
     s.hide_settings_button = hide_settings_button
+    s.command_space = command_space
+    s.spotlight_owed = spotlight_owed
     s.extensions = move extras
     s.groups = move groups
     s.order = move order
@@ -221,6 +231,8 @@ pub fn sync_preferences(mut s: Launcher, mut sh: ui.Window) needs { MacApps, ui.
         }
         registration(mut s)
     }
+    sync_command_space(mut s, mut sh, "", "")
+    if s.open_keyboard { s.open_keyboard = false; let _ = MacApps.keyboard_settings() }
     if s.apply_icon {
         s.icon_error = MacApps.badge(icon_style(s)) == 0
         s.apply_icon = false
@@ -248,15 +260,83 @@ pub fn sync_preferences(mut s: Launcher, mut sh: ui.Window) needs { MacApps, ui.
     flush_preferences(mut s)
 }
 
+/// The id of ⌘Space at the host. 1 is ⌃⌥B or ⌃⌥P.
+pub const COMMAND_SPACE: u32 = 2
+
+/// Follows the switch, also at the start. Quitting only gives up the hotkey, Spotlight comes back with the switch.
+/// Empty paths are the real settings of BloodPad and macOS, tests pass their own files.
+pub fn sync_command_space(mut s: Launcher, mut sh: ui.Window, file: str, keys: str) needs { MacApps, ui.WindowHost } {
+    if s.command_space == s.command_space_applied { return }
+    if s.command_space {
+        if take_command_space(mut s, file, keys) {
+            command_space_registered(mut s, sh.register_hotkey(COMMAND_SPACE, 49, ui.Mods { cmd: true }), keys)
+        }
+    } else {
+        let _ = sh.unregister_hotkey(COMMAND_SPACE)
+        release_command_space(mut s, keys)
+    }
+}
+
+/// Switches Spotlight's shortcut off if it is on. False if that could not be remembered, then nothing was changed.
+pub fn take_command_space(mut s: Launcher, file: str, keys: str) -> bool needs { MacApps } {
+    s.space_problem = .None
+    if s.damaged { s.command_space = false; return false }
+    let state = MacApps.spotlight(-1, std.bytes.of_str(keys))
+    if state == 1 {
+        if !s.spotlight_owed {
+            // On disk first: a crash must not leave Spotlight off for good.
+            s.spotlight_owed = true
+            s.save = true
+            flush_to(mut s, file)
+            if s.write_error {
+                s.spotlight_owed = false
+                s.command_space = false
+                return false
+            }
+        }
+        state = MacApps.spotlight(0, std.bytes.of_str(keys))
+    }
+    if state != 0 { s.space_problem = .Blocked }
+    true
+}
+
+/// A refused hotkey switches back, so that ⌘Space does not end up with nobody.
+pub fn command_space_registered(mut s: Launcher, ok: bool, keys: str) needs { MacApps } {
+    if !ok {
+        s.command_space = false
+        release_command_space(mut s, keys)
+        if s.space_problem is .None { s.space_problem = .Refused }
+    }
+    s.command_space_applied = ok
+}
+
+/// At the start: a return that failed last time is tried again, and otherwise the settings keep saying so.
+pub fn settle_command_space(mut s: Launcher, keys: str) needs { MacApps } {
+    if s.spotlight_owed && !s.command_space && !s.damaged { release_command_space(mut s, keys) }
+}
+
+/// Spotlight gets its shortcut back only if BloodPad took it.
+pub fn release_command_space(mut s: Launcher, keys: str) needs { MacApps } {
+    s.command_space_applied = false
+    s.space_problem = .None
+    if s.spotlight_owed {
+        if MacApps.spotlight(1, std.bytes.of_str(keys)) == 1 { s.spotlight_owed = false }
+        else { s.space_problem = .Unrestored }
+    }
+    s.save = true
+}
+
 /// 0 ruby, 1 classic, 2 ruby solid, 3 classic solid. Same order as bp_badge.
 pub fn icon_style(s: Launcher) -> u32 {
     (if s.classic { 1u32 } else { 0u32 }) + (if s.solid { 2u32 } else { 0u32 })
 }
 
-pub fn flush_preferences(mut s: Launcher) needs { MacApps } {
+pub fn flush_preferences(mut s: Launcher) needs { MacApps } { flush_to(mut s, "") }
+
+priv fn flush_to(mut s: Launcher, file: str) needs { MacApps } {
     if s.save && !s.damaged {
         let data = encode_settings(s)
-        saved(mut s, MacApps.save(data, std.bytes.of_str("")) != 0)
+        saved(mut s, MacApps.save(data, std.bytes.of_str(file)) != 0)
         MacApps.release(data)
     }
     s.save = false

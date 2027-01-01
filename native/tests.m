@@ -750,6 +750,81 @@ static void checkUpdateFiles(void) {
     }
 }
 
+extern int BPSpotlightState(NSDictionary *);
+extern NSDictionary *BPSpotlightEdit(NSDictionary *, BOOL);
+extern BOOL BPRunHelper(NSString *, NSArray<NSString *> *, double);
+
+static NSDictionary *shortcut(BOOL on, int code, NSUInteger flags) {
+    return @{@"enabled": @(on), @"value": @{@"type": @"standard", @"parameters": @[@65535, @(code), @(flags)]}};
+}
+
+// Only invented dictionaries and files. The real shortcuts are out of reach for a test binary.
+static void checkSpotlight(void) {
+    NSUInteger cmd = NSEventModifierFlagCommand, alt = NSEventModifierFlagOption;
+    CHECK(![NSBundle.mainBundle.bundleIdentifier isEqual:@"local.bloodpad.launcher"]);
+    CHECK(bp_spotlight(-1, NULL, 0) == -1);
+
+    CHECK(BPSpotlightState(nil) == 1 && BPSpotlightState(@{}) == 1);
+    CHECK(BPSpotlightState(@{@"64": @{@"enabled": @YES}}) == 1 && BPSpotlightState(@{@"64": @{@"enabled": @NO}}) == 0);
+    CHECK(BPSpotlightState(@{@"64": shortcut(YES, 49, cmd)}) == 1);
+    CHECK(BPSpotlightState(@{@"64": shortcut(NO, 49, cmd)}) == 0);
+    CHECK(BPSpotlightState(@{@"64": shortcut(YES, 49, alt)}) == 0);
+    CHECK(BPSpotlightState(@{@"64": shortcut(YES, 49, cmd | alt)}) == 0);
+    CHECK(BPSpotlightState(@{@"64": shortcut(YES, 11, cmd)}) == 0);
+    CHECK(BPSpotlightState((id)@[]) == -1 && BPSpotlightState(@{@"64": @"x"}) == -1);
+    CHECK(BPSpotlightState(@{@"64": @{@"enabled": @YES, @"value": @{@"parameters": @[@1]}}}) == -1);
+
+    // The switch of entry 64 changes and nothing else, unknown fields included.
+    NSMutableDictionary *spotlight = [shortcut(YES, 49, cmd) mutableCopy];
+    spotlight[@"future"] = @"keep";
+    NSDictionary *keys = @{@"64": spotlight, @"65": shortcut(YES, 49, cmd | alt), @"60": shortcut(NO, 49, 0), @"odd": @7};
+    NSDictionary *off = BPSpotlightEdit(keys, NO);
+    CHECK(BPSpotlightState(off) == 0 && ![off isEqual:keys] && [BPSpotlightEdit(off, YES) isEqual:keys]);
+    CHECK([off[@"64"][@"value"] isEqual:spotlight[@"value"]] && [off[@"64"][@"future"] isEqual:@"keep"]);
+    for (NSString *key in @[@"65", @"60", @"odd"]) CHECK([off[key] isEqual:keys[key]]);
+    CHECK(off.count == keys.count);
+    CHECK([BPSpotlightEdit(nil, NO)[@"64"][@"value"][@"parameters"] isEqual:(@[@32, @49, @(cmd)])]);
+
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    CHECK([fm createDirectoryAtPath:dir withIntermediateDirectories:NO attributes:nil error:NULL]);
+    NSString *file = [dir stringByAppendingPathComponent:@"keys.plist"];
+    NSDictionary *all = @{@"AppleSymbolicHotKeys": keys, @"other": @"keep"};
+    CHECK([all writeToFile:file atomically:YES]);
+    CHECK(bp_spotlight(-1, PATH(file)) == 1 && [[NSDictionary dictionaryWithContentsOfFile:file] isEqual:all]);
+    CHECK(bp_spotlight(0, PATH(file)) == 0 && bp_spotlight(-1, PATH(file)) == 0);
+    CHECK(([[NSDictionary dictionaryWithContentsOfFile:file] isEqual:@{@"AppleSymbolicHotKeys": off, @"other": @"keep"}]));
+    // Already so: the file is not written again.
+    struct stat before, after;
+    CHECK(!stat(file.fileSystemRepresentation, &before));
+    CHECK(bp_spotlight(0, PATH(file)) == 0 && !stat(file.fileSystemRepresentation, &after) && before.st_ino == after.st_ino);
+    CHECK(bp_spotlight(1, PATH(file)) == 1 && [[NSDictionary dictionaryWithContentsOfFile:file] isEqual:all]);
+    CHECK(!stat(file.fileSystemRepresentation, &before));
+    CHECK(bp_spotlight(1, PATH(file)) == 1 && !stat(file.fileSystemRepresentation, &after) && before.st_ino == after.st_ino);
+
+    // A missing file is the default of macOS, a broken one stays as it is.
+    NSString *fresh = [dir stringByAppendingPathComponent:@"fresh.plist"];
+    CHECK(bp_spotlight(-1, PATH(fresh)) == 1 && ![fm fileExistsAtPath:fresh]);
+    CHECK(bp_spotlight(0, PATH(fresh)) == 0 && bp_spotlight(1, PATH(fresh)) == 1);
+    CHECK([@"broken" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    CHECK(bp_spotlight(0, PATH(file)) == -1 && bp_spotlight(1, PATH(file)) == -1);
+    CHECK([[NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:NULL] isEqual:@"broken"]);
+    // An entry with a switch of the wrong kind is off, not a crash.
+    NSDictionary *odd = @{@"AppleSymbolicHotKeys": @{@"64": @{@"enabled": [NSData data]}}};
+    CHECK([odd writeToFile:file atomically:YES]);
+    CHECK(bp_spotlight(0, PATH(file)) == 0 && bp_spotlight(1, PATH(file)) == 1 && bp_spotlight(-1, PATH(file)) == 1);
+    // macOS blocks the change.
+    NSString *nowhere = [dir stringByAppendingPathComponent:@"missing/keys.plist"];
+    CHECK(bp_spotlight(0, PATH(nowhere)) == -1);
+    CHECK(bp_spotlight(0, PATH(@"relative.plist")) == -1);
+
+    // The helper may be missing, fail or hang.
+    CHECK(!BPRunHelper([dir stringByAppendingPathComponent:@"none"], @[], 1));
+    CHECK(BPRunHelper(@"/usr/bin/true", @[], 5) && !BPRunHelper(@"/usr/bin/false", @[], 5));
+    CHECK(!BPRunHelper(@"/bin/sleep", @[@"1"], 0.05));
+    CHECK([fm removeItemAtPath:dir error:NULL]);
+}
+
 int main(void) {
     @autoreleasepool {
         checkSymbols();
@@ -768,6 +843,7 @@ int main(void) {
         checkDailySwitch();
         checkDailyBeforeStart();
         checkUpdateFiles();
+        checkSpotlight();
         NSFileManager *fm = NSFileManager.defaultManager;
         NSString *root = [[fm.currentDirectoryPath stringByAppendingPathComponent:@".blood/build"] stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         CHECK([fm createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:NULL]);

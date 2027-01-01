@@ -5,6 +5,8 @@ pub extern service MacApps {
     fn daily(on: i32) -> i32 = "bp_daily"
     fn checked() -> Option<std.ffi.Ptr<()>> = "bp_checked"
     fn release_page() -> i32 = "bp_release_page"
+    fn spotlight(change: i32, location: [u8]) -> i32 = "bp_spotlight"
+    fn keyboard_settings() -> i32 = "bp_keyboard_settings"
     fn records() -> std.ffi.Ptr<()> = "bp_records"
     fn add(data: std.ffi.Ptr<()>, a: [u8], b: [u8], c: [u8]) = "bp_add"
     fn save(data: std.ffi.Ptr<()>, location: [u8]) -> i32 = "bp_save"

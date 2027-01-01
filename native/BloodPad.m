@@ -573,6 +573,106 @@ BPData *bp_load(const uint8_t *location, size_t length) {
     }
 }
 
+// Spotlight's own shortcut. Without an entry macOS uses ⌘Space, switched on.
+static NSString *const symbolicKeys = @"AppleSymbolicHotKeys";
+
+// 1 Spotlight has ⌘Space, 0 it is off or on other keys, -1 not understood.
+int BPSpotlightState(NSDictionary *keys) {
+    if (keys && ![keys isKindOfClass:NSDictionary.class]) return -1;
+    NSDictionary *entry = keys[@"64"];
+    if (!entry) return 1;
+    if (![entry isKindOfClass:NSDictionary.class]) return -1;
+    if (entry[@"enabled"] && !flag(entry[@"enabled"])) return 0;
+    NSDictionary *value = entry[@"value"];
+    NSArray *parts = [value isKindOfClass:NSDictionary.class] ? value[@"parameters"] : nil;
+    if (!parts) return 1;
+    // Character, key code, modifiers.
+    if (![parts isKindOfClass:NSArray.class] || parts.count < 3 ||
+        ![parts[1] isKindOfClass:NSNumber.class] || ![parts[2] isKindOfClass:NSNumber.class]) return -1;
+    NSUInteger mask = NSEventModifierFlagCommand | NSEventModifierFlagControl |
+        NSEventModifierFlagOption | NSEventModifierFlagShift;
+    return [parts[1] integerValue] == 49 && ([parts[2] unsignedIntegerValue] & mask) == NSEventModifierFlagCommand;
+}
+
+// Changes nothing but the switch of entry 64.
+NSDictionary *BPSpotlightEdit(NSDictionary *keys, BOOL on) {
+    NSMutableDictionary *all = [NSMutableDictionary dictionaryWithDictionary:keys ?: @{}];
+    NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithDictionary:all[@"64"] ?:
+        @{@"value": @{@"type": @"standard", @"parameters": @[@32, @49, @(NSEventModifierFlagCommand)]}}];
+    entry[@"enabled"] = @(on);
+    all[@"64"] = entry;
+    return all;
+}
+
+// Makes macOS read the shortcuts again. Otherwise it does so at the next login.
+BOOL BPRunHelper(NSString *tool, NSArray<NSString *> *arguments, double seconds) {
+    if (![NSFileManager.defaultManager isExecutableFileAtPath:tool]) return NO;
+    NSTask *task = [NSTask new];
+    task.executableURL = [NSURL fileURLWithPath:tool];
+    task.arguments = arguments;
+    task.standardOutput = task.standardError = NSFileHandle.fileHandleWithNullDevice;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    task.terminationHandler = ^(NSTask *ended) { dispatch_semaphore_signal(done); };
+    if (![task launchAndReturnError:NULL]) return NO;
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)))) return NO;
+    return task.terminationReason == NSTaskTerminationReasonExit && task.terminationStatus == 0;
+}
+
+static id readKeys(NSString *file, BOOL *readable) {
+    *readable = YES;
+    if (!file) {
+        CFStringRef domain = CFSTR("com.apple.symbolichotkeys");
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+        return CFBridgingRelease(CFPreferencesCopyValue((__bridge CFStringRef)symbolicKeys, domain,
+            kCFPreferencesCurrentUser, kCFPreferencesAnyHost));
+    }
+    if (![NSFileManager.defaultManager fileExistsAtPath:file]) return nil;
+    NSDictionary *all = [NSDictionary dictionaryWithContentsOfURL:[NSURL fileURLWithPath:file] error:NULL];
+    *readable = all != nil;
+    return all[symbolicKeys];
+}
+
+static BOOL writeKeys(NSString *file, NSDictionary *keys) {
+    if (!file) {
+        CFStringRef domain = CFSTR("com.apple.symbolichotkeys");
+        CFPreferencesSetValue((__bridge CFStringRef)symbolicKeys, (__bridge CFDictionaryRef)keys, domain,
+            kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+        return CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    }
+    NSURL *url = [NSURL fileURLWithPath:file];
+    NSMutableDictionary *all = [NSMutableDictionary dictionaryWithDictionary:
+        [NSDictionary dictionaryWithContentsOfURL:url error:NULL] ?: @{}];
+    all[symbolicKeys] = keys;
+    return [all writeToURL:url error:NULL];
+}
+
+int32_t bp_spotlight(int32_t change, const uint8_t *location, size_t length) {
+    @autoreleasepool {
+        NSString *file = length ? absolutePath(location, length) : nil;
+        // Tests and bare binaries never get at the real shortcuts.
+        if (!file && (length || ![NSBundle.mainBundle.bundleIdentifier isEqual:@"local.bloodpad.launcher"])) return -1;
+        BOOL readable;
+        NSDictionary *keys = readKeys(file, &readable);
+        int state = readable ? BPSpotlightState(keys) : -1;
+        if (state < 0 || change < 0 || (change == 0 && state == 0)) return state;
+        NSDictionary *wanted = BPSpotlightEdit(keys, change != 0);
+        if (change && (state == 1 || flag(keys[@"64"][@"enabled"]))) return 1;
+        if (!writeKeys(file, wanted)) return -1;
+        // A managed setting can win over what was written.
+        if (![readKeys(file, &readable)[@"64"] isEqual:wanted[@"64"]]) return -1;
+        if (!file && !BPRunHelper(@"/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings",
+            @[@"-u"], 3)) return -1;
+        return change != 0;
+    }
+}
+
+int32_t bp_keyboard_settings(void) {
+    @autoreleasepool {
+        return [NSWorkspace.sharedWorkspace openURL:
+            [NSURL URLWithString:@"x-apple.systempreferences:com.apple.Keyboard-Settings.extension"]];
+    }
+}
+
 // Bit 0 selects the colour (ruby, classic), bit 1 the finish (glossy, solid).
 NSString *BPIconName(uint32_t style) {
     NSArray *names = @[@"ruby", @"classic", @"ruby-solid", @"classic-solid"];

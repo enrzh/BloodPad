@@ -21,6 +21,8 @@ pub enum Action {
     ToggleSettingsButton
     Icon { style: u32 }
     Shortcut { choice: u32 }
+    ToggleCommandSpace
+    KeyboardSettings
     Automatic
     Check
     Release
@@ -28,6 +30,9 @@ pub enum Action {
     Restore { index: u64 }
     Quit
 }
+
+/// What went wrong with ⌘Space: Spotlight may still have it, macOS refused it, or Spotlight did not get it back.
+pub enum SpaceProblem { None, Blocked, Refused, Unrestored }
 
 pub struct TitleKeys { title: str, keys: str }
 
@@ -73,6 +78,13 @@ pub struct Launcher {
     hotkey: u32 = 0
     applied: u32 = 0
     conflict: bool = false
+    // ⌘Space opens BloodPad instead of Spotlight. See sync_command_space.
+    command_space: bool = false
+    command_space_applied: bool = false
+    // BloodPad switched Spotlight's shortcut off and owes it back.
+    spotlight_owed: bool = false
+    space_problem: SpaceProblem = .None
+    open_keyboard: bool = false
     daily: bool = false
     check_now: bool = false
     checking: bool = false
@@ -399,6 +411,8 @@ impl ui.App<Action> for Launcher {
                 s.save = true
             }
             .Shortcut { choice } => { s.conflict = false; s.hotkey = choice; s.save = true }
+            .ToggleCommandSpace => { s.command_space = !s.command_space; s.save = true }
+            .KeyboardSettings => s.open_keyboard = true
             .Automatic => { s.daily = !s.daily; s.save = true }
             .Check => { if !s.checking { s.check_now = true } }
             .Release => s.open_page = true
