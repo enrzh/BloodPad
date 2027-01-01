@@ -8,9 +8,9 @@ BloodPad is written in Blood, with a thin Objective-C bridge to AppKit. No accou
 
 | Folders | Instant search |
 | --- | --- |
-| ![An open folder above the dimmed grid](docs/screenshots/folder.png) | ![Search results for "ma"](docs/screenshots/search.png) |
+| ![An open folder on a clear, frosted panel](docs/screenshots/folder.png) | ![Search results for "ma"](docs/screenshots/search.png) |
 
-<sub>Real captures of version 1.1.0 on a 1080p display, using a demo layout. The interface is shown in German here; app names follow your system language.</sub>
+<sub>Real captures on a 1080p display, using a demo layout: the folder shows version 1.2.1, the grid and search show 1.1.0 with the German interface. App names follow your system language.</sub>
 
 ## Features
 
