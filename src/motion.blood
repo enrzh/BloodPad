@@ -155,7 +155,9 @@ pub fn step_flow(mut s: Launcher, now: u64, reduced: bool) {
         s.flow.pan = (before + t) * e
         if s.flow.pan * before <= 0.0 || size_of(s.flow.pan) < 0.0006 { s.flow.pan = 0.0; s.flow.speed = 0.0 }
     }
+    let slid = s.flow.drawn != s.flow.pan
     s.flow.drawn = s.flow.pan
+    if slid { retrack(mut s, now) }
     place_spots(mut s, true)
     let keep = decay(TILE_RATE * dt)
     let dim = decay(GLOW_RATE * dt)

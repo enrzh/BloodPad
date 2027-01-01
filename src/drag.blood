@@ -201,7 +201,8 @@ priv fn track_drag(mut s: Launcher, w: f32, h: f32, x: f32, y: f32, now: u64) {
     // Neighbours wait while the pointer still heads for the middle of a tile, and start
     // over when it leaves one. Otherwise the tile would slip away right before the drop.
     let off = across - ((s.drag.target % s.columns).to_f32() + 0.5) * g.pitch
-    let near = if off < 0.0 { -off } else { off }
+    let down = y - g.margin - g.band - ((s.drag.target / s.columns).to_f32() - s.first.to_f32() + 0.5) * g.row + 11.5
+    let near = (if off < 0.0 { -off } else { off }) + (if down < 0.0 { -down } else { down })
     if old != s.drag.target || (s.drag.center && !center) || near < s.drag.near - 4.0 {
         s.drag.reached = now
         s.drag.near = near
@@ -218,6 +219,14 @@ priv fn track_drag(mut s: Launcher, w: f32, h: f32, x: f32, y: f32, now: u64) {
         s.drag.since = now
         s.drag.locked = false
     }
+}
+
+/// The page moved below a resting pointer: aim again at what is there now.
+pub fn retrack(mut s: Launcher, now: u64) {
+    if !s.drag.active { return }
+    let x = s.drag.x
+    let y = s.drag.y
+    track_drag(mut s, s.flow.width, s.flow.height, x, y, now)
 }
 
 // Capture the whole left-button sequence before routing. The source tile

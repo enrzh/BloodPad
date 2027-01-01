@@ -100,6 +100,39 @@ test "a folder does not slip away while the pointer heads for it" {
     assert s.drag.armed && s.drag.gap == 0 && s.hits[slot_item(s, 1)].key == "folder:x"
 }
 
+test "coming from below counts as heading for the folder" {
+    let s = drop_fixture(1)
+    let g = desktop_layout(s, 1000.0, 600.0)
+    let x = (500.0 * 16.0f32).to_i32()
+    let bottom = g.margin + g.band + g.row
+    at(mut s, ui.engine.EV_DOWN, 0, 0.0, 1)
+    for n in 0..4u64 {
+        let y = ((bottom - 1.0 - n.to_f32() * 5.0) * 16.0).to_i32()
+        let now = 1000 + n * 200000000
+        assert drag_event(mut s, ui.engine.HostEvent { kind: ui.engine.EV_MOVE, mods: 0, a: x, b: y, t_ns: now }, 1000.0, 600.0, now)
+        edge_tick(mut s, now + 190000000)
+        assert s.drag.target == 1 && s.drag.gap == 0
+    }
+}
+
+test "a resting pointer aims at the tile that slides below it" {
+    let s = drop_fixture(7)
+    at(mut s, ui.engine.EV_DOWN, 0, 0.0, 1)
+    let edge = ui.engine.HostEvent { kind: ui.engine.EV_MOVE, mods: 0, a: 990 * 16, b: 200 * 16, t_ns: 1 }
+    assert drag_event(mut s, edge, 1000.0, 600.0, 1000)
+    edge_tick(mut s, 410000000)
+    step_flow(mut s, 411000000, false)
+    assert s.first == 2 && s.flow.drawn > 0.3
+    // The folder's final place, while the page is still on its way there.
+    at(mut s, ui.engine.EV_MOVE, 1, 0.0, 412000000)
+    assert !s.drag.armed
+    for n in 1..80u64 { step_flow(mut s, 412000000 + n * 16000000, false) }
+    assert s.flow.drawn == 0.0 && s.drag.armed && s.hits[s.drag.mate].key == "folder:x"
+    assert s.flow.spots[1].glow == 1.0
+    at(mut s, ui.engine.EV_UP, 1, 0.0, 3000000000)
+    assert s.groups[0].members.len() == 3
+}
+
 test "an app waits too while the pointer heads for its middle" {
     let s = drop_fixture(5)
     at(mut s, ui.engine.EV_DOWN, 0, 0.0, 1)
