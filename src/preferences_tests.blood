@@ -210,3 +210,28 @@ test "the daily switch reaches Sparkle after loading and with every toggle" {
         let _ = MacApps.daily(0)
     }
 }
+
+test "the first pass hands over the stored switch and Sparkle's daily check is not doubled" {
+    provide { MacApps } {
+        let s = launcher()
+        // As loaded from the settings, without any toggle.
+        s.daily = true
+        s.last = 100
+        let _ = MacApps.daily(0)
+        sync_updates(mut s, 200)
+        assert MacApps.daily(-1) == 2 && !s.checking
+        // Overdue: only BloodPad without Sparkle asks by itself.
+        start_check(mut s, true, 86500)
+        assert !s.checking
+        sync_updates(mut s, 86500)
+        assert s.checking
+        if MacApps.checked() is .Some(data) { MacApps.release(data) }
+        // Check Now works with Sparkle as well.
+        s.checking = false
+        s.check_now = true
+        start_check(mut s, true, 200)
+        assert s.checking && !s.check_now
+        if MacApps.checked() is .Some(data) { MacApps.release(data) }
+        let _ = MacApps.daily(0)
+    }
+}

@@ -195,6 +195,22 @@ pub fn sync_daily(s: Launcher) -> bool needs { MacApps } {
     state == 1 || state == 3
 }
 
+/// Starts the check that was asked for, or BloodPad's own daily one where Sparkle does not do it.
+pub fn start_check(mut s: Launcher, sparkle: bool, now: u64) needs { MacApps } {
+    if !s.checking && (s.check_now || !sparkle && due(s.daily, s.last, now)) {
+        s.check_now = false
+        s.checking = true
+        s.newer = false
+        MacApps.check_updates()
+    }
+}
+
+/// Every pass, the first one before Sparkle starts.
+pub fn sync_updates(mut s: Launcher, now: u64) needs { MacApps } {
+    let sparkle = sync_daily(s)
+    start_check(mut s, sparkle, now)
+}
+
 pub fn sync_preferences(mut s: Launcher, mut sh: ui.Window) needs { MacApps, ui.WindowHost } {
     if s.applied != s.hotkey {
         if s.applied == 1 || s.applied == 2 { let _ = sh.unregister_hotkey(1) }
@@ -209,13 +225,7 @@ pub fn sync_preferences(mut s: Launcher, mut sh: ui.Window) needs { MacApps, ui.
         s.icon_error = MacApps.badge(icon_style(s)) == 0
         s.apply_icon = false
     }
-    let sparkle = sync_daily(s)
-    if !s.checking && (s.check_now || !sparkle && due(s.daily, s.last, MacApps.seconds())) {
-        s.check_now = false
-        s.checking = true
-        s.newer = false
-        MacApps.check_updates()
-    }
+    sync_updates(mut s, MacApps.seconds())
     if s.checking {
         if MacApps.checked() is .Some(data) {
             let info = MacApps.info()
