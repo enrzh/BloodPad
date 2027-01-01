@@ -278,7 +278,8 @@ pub fn settings_view(s: Launcher, mut v: ui.View<Action>) {
                     else { "Keine ausgeblendeten Apps. Rechtsklick auf eine App im Raster blendet sie aus." }, inks)
             } else {
                 if warning { note(mut v, "status", status_text(s), inks) }
-                v.scroll("form", ui.Box { h: .Fill, gap: 4.0 }) { mut v => form(s, mut v, g, group, inks) }
+                // One scroll position per category.
+                v.scroll(page_title(s.page), ui.Box { h: .Fill, gap: 4.0 }) { mut v => form(s, mut v, g, group, inks) }
             }
         }
     }

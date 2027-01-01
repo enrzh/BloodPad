@@ -12,7 +12,9 @@ Die Suche zeigt einzelne Apps auch aus Ordnern. Ausgeblendete oder vorübergehen
 
 Bei leerer Suche wechseln ⌘← und ⌘→ ganze Seiten. Zum Sortieren ein Symbol ziehen und auf der gewünschten Rasterposition loslassen. Am linken oder rechten Fensterrand kurz halten, für einen weiteren Seitenwechsel den Rand verlassen und erneut ansteuern. Escape bricht das Ziehen ab. Die Reihenfolge bleibt lokal gespeichert. BloodPad liest ältere Einstellungen weiterhin. Nach dem ersten gespeicherten Sortieren können ältere Versionen die neue Einstellungsdatei nicht lesen.
 
-Rechtsklick auf eine Kachel und „Aus BloodPad ausblenden“ entfernen die App aus der Suche. Unter Einstellungen → Ausgeblendete Apps genügt ein Klick auf „Einblenden“. Unter „Darstellung“ wechselt „App-Symbole“ zwischen Normal und Blood. Blood zeigt weiße Initialen auf roten Kacheln im Raster, in der Suche und in Ordnern. Die Auswahl von Ruby oder Classic ändert unabhängig davon das Dock-Symbol. Die signierte App behält Ruby als Finder-Symbol. Die Schaltfläche ↻ kann ausgeblendet werden. „Apps neu einlesen“ in den Einstellungen bleibt verfügbar.
+Rechtsklick auf eine App und „Aus BloodPad ausblenden“ entfernen sie aus Raster und Suche. Unter Einstellungen → Ausgeblendete Apps genügt ein Klick auf „Einblenden“. Die Schaltfläche ↻ kann ausgeblendet werden. Unter Allgemein bleibt „Neu einlesen“ verfügbar.
+
+Unter Einstellungen → Darstellung wählst du das Symbol von BloodPad selbst: „Bubbly“ mit Glanz oder „Solid“ als flache Ausführung, jeweils in Rot oder Bunt. Die Auswahl gilt sofort und bleibt nach einem Neustart erhalten. Die Apps im Raster behalten immer ihre Systemsymbole.
 
 ## Lokal bauen und prüfen
 

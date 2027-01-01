@@ -128,6 +128,9 @@ test "app icon colour and finish round trip independently of future extensions" 
         ui.dispatch(mut scene, mut s, Action.Icon { style: 0 })
         ui.dispatch(mut scene, mut s, Action.Icon { style: 4 })
         assert icon_style(s) == 0 && !s.save && !s.apply_icon
+        saved(mut s, false)
+        ui.dispatch(mut scene, mut s, Action.Icon { style: 0 })
+        assert s.write_error && s.save && icon_style(s) == 0
     }
 }
 
