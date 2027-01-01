@@ -73,14 +73,14 @@ Der erste Scan liest jedes Bundle. Jeder weitere listet nur die Ordner und vergl
 
 Der Icon-Cache hält 6 MB bei einfacher und 24 MB bei doppelter Auflösung, zuletzt genutzte Bilder bleiben. Was gerade zu sehen ist, wird nie verdrängt und darf die Grenze überschreiten. Nachbarseiten lädt BloodPad einzeln in Ruhephasen, solange die Grenze Platz lässt. Beim Verbergen bleibt nur die erste Seite. 0,5 Sekunden später gibt bp_surfaces die Zeichenflächen frei.
 
-Gemessen am 01.01.2027 auf dem Mac mini (1080p, einfache Auflösung, eigener leerer Benutzerordner, ein Lauf je Stand):
+Gemessen am 01.01.2027 auf dem Mac mini (1080p, einfache Auflösung, eigener leerer Benutzerordner, Werte aus Einzelläufen):
 
 | Wert | 1.0 (3efa2b5) | 1.1 |
 | --- | --- | --- |
 | Speicher sichtbar nach Start | 94,4 MB | 88 MB (mehrere Läufe 87–94) |
 | Speicher verborgen | 68,3 MB | 43 MB (mehrere Läufe 43–47) |
 | Speicher verborgen nach 12 Öffnungen | 66,6 MB | 44 MB |
-| Wieder öffnen bis Fenster sichtbar, Median / Maximum | 153 / 249 ms | 1 / 2 ms |
+| Wieder öffnen bis Fenster sichtbar, Median / Maximum | 153 / 249 ms | 1 / 36 ms (je 12 Öffnungen, schlechtester von zwei Läufen) |
 
 Speicher ist der physische Footprint. Die Öffnungszeit endet, wenn das Fenster sichtbar gemeldet wird, nicht mit dem ersten Bild oder dem Ende der Animation. Retina-Bildschirme brauchen mehr.
 
