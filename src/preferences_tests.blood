@@ -186,3 +186,52 @@ test "the hidden settings button survives a round trip and older files show it" 
         MacApps.release(off)
     }
 }
+
+test "the daily switch reaches Sparkle after loading and with every toggle" {
+    provide { MacApps } {
+        let scene = ui.Scene.open<Action>(1024, 960.0, 680.0)
+        defer scene.close()
+        let s = launcher()
+        // No Sparkle in a test binary, so BloodPad keeps its own check.
+        assert !sync_daily(s) && MacApps.daily(-1) == 0
+        for on in [true, false, true] {
+            ui.dispatch(mut scene, mut s, Action.Automatic)
+            assert s.daily == on && s.save
+            assert !sync_daily(s) && MacApps.daily(-1) == (if on { 2 } else { 0 })
+        }
+        let data = encode_settings(s)
+        let next = launcher()
+        let _ = sync_daily(next)
+        assert MacApps.daily(-1) == 0
+        assert decode_settings(mut next, data)
+        MacApps.release(data)
+        let _ = sync_daily(next)
+        assert MacApps.daily(-1) == 2
+        let _ = MacApps.daily(0)
+    }
+}
+
+test "the first pass hands over the stored switch and Sparkle's daily check is not doubled" {
+    provide { MacApps } {
+        let s = launcher()
+        // As loaded from the settings, without any toggle.
+        s.daily = true
+        s.last = 100
+        let _ = MacApps.daily(0)
+        sync_updates(mut s, 200)
+        assert MacApps.daily(-1) == 2 && !s.checking
+        // Overdue: only BloodPad without Sparkle asks by itself.
+        start_check(mut s, true, 86500)
+        assert !s.checking
+        sync_updates(mut s, 86500)
+        assert s.checking
+        if MacApps.checked() is .Some(data) { MacApps.release(data) }
+        // Check Now works with Sparkle as well.
+        s.checking = false
+        s.check_now = true
+        start_check(mut s, true, 200)
+        assert s.checking && !s.check_now
+        if MacApps.checked() is .Some(data) { MacApps.release(data) }
+        let _ = MacApps.daily(0)
+    }
+}

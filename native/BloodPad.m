@@ -684,6 +684,102 @@ static BPData *feedRow(NSString *state, NSString *tag, NSString *notes) {
     return data;
 }
 
+// Sparkle 2 comes with the app bundle and is loaded at run time, so tests and bare binaries
+// build and run without it. Only the few public calls used here are declared.
+@protocol BPSparkleUpdater <NSObject>
+- (BOOL)startUpdater:(NSError **)error;
+- (void)checkForUpdateInformation;
+@property(nonatomic, readonly) BOOL canCheckForUpdates;
+@property(nonatomic, readonly) BOOL sessionInProgress;
+@property(nonatomic) BOOL automaticallyChecksForUpdates;
+@end
+@protocol BPSparkleController <NSObject>
+- (instancetype)initWithStartingUpdater:(BOOL)start updaterDelegate:(id)delegate userDriverDelegate:(id)driver;
+- (void)checkForUpdates:(id)sender;
+@property(nonatomic, readonly) id<BPSparkleUpdater> updater;
+@end
+
+// Main thread only. Delegate of Sparkle and target of the menu item.
+@interface BPUpdates : NSObject <NSMenuItemValidation>
+@property(nonatomic, strong) id<BPSparkleController> controller;
+// Hides the panel. It floats above normal windows and would cover the update dialog.
+@property(nonatomic, copy) void (^stepAside)(void);
+@property(nonatomic, copy) NSString *found;
+// Found by the daily check and not shown yet.
+@property(nonatomic, copy) NSString *waiting;
+@end
+@implementation BPUpdates
+// Sparkle stores every assignment and restarts its schedule, so assign only real changes.
+- (void)follow:(BOOL)daily {
+    if (self.controller.updater.automaticallyChecksForUpdates == daily) return;
+    self.controller.updater.automaticallyChecksForUpdates = daily;
+}
+- (void)check:(id)sender {
+    if (self.stepAside) self.stepAside();
+    [self.controller checkForUpdates:sender];
+}
+- (BOOL)validateMenuItem:(NSMenuItem *)item { return self.controller.updater.canCheckForUpdates; }
+// For the settings: looks for a version without showing a dialog.
+- (void)probe {
+    if (self.waiting) { feedResult = feedRow(@"stable", self.waiting, @""); return; }
+    if (self.controller.updater.sessionInProgress) { feedResult = feedRow(@"timeout", @"", @""); return; }
+    self.found = nil;
+    fetching = YES;
+    [self.controller.updater checkForUpdateInformation];
+}
+- (void)updater:(id)updater didFindValidUpdate:(id)item { self.found = textValue([item valueForKey:@"displayVersionString"]); }
+- (void)updater:(id)updater didFinishUpdateCycleForUpdateCheck:(NSInteger)kind error:(NSError *)error {
+    if (kind != 2 || !fetching) return; // SPUUpdateCheckUpdateInformation
+    fetching = NO;
+    NSString *own = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0";
+    // SUNoUpdateError 1001 is the normal answer without a newer version.
+    if (self.found || !error || error.code == 1001) feedResult = feedRow(@"stable", self.found ?: own, @"");
+    else feedResult = feedRow(@"offline", @"", @"");
+}
+// BloodPad is active only while its panel is up. Sparkle would open the dialog behind it and take
+// the keyboard, so a daily find only marks the Dock icon and waits for check:.
+- (BOOL)supportsGentleScheduledUpdateReminders { return YES; }
+- (BOOL)standardUserDriverShouldHandleShowingScheduledUpdate:(id)update andInImmediateFocus:(BOOL)focus { return NO; }
+- (void)standardUserDriverWillHandleShowingUpdate:(BOOL)handles forUpdate:(id)update state:(id)state {
+    if (handles) { if (self.stepAside) self.stepAside(); return; }
+    self.waiting = textValue([update valueForKey:@"displayVersionString"]);
+    NSApp.dockTile.badgeLabel = @"1";
+}
+- (void)standardUserDriverDidReceiveUserAttentionForUpdate:(id)update { NSApp.dockTile.badgeLabel = nil; }
+- (void)standardUserDriverWillFinishUpdateSession {
+    self.waiting = nil;
+    NSApp.dockTile.badgeLabel = nil;
+}
+@end
+
+// nil without a feed or framework in the bundle, or if Sparkle refuses the configuration.
+static BOOL dailyWanted, updatesTried;
+// The switch goes first, so a switched off check never goes online.
+BOOL BPLaunchUpdates(BPUpdates *made, NSError **error) {
+    [made follow:dailyWanted];
+    return [made.controller.updater startUpdater:error];
+}
+
+BPUpdates *BPStartUpdates(NSBundle *bundle, void (^stepAside)(void)) {
+    if (!releaseURL([bundle objectForInfoDictionaryKey:@"SUFeedURL"])) return nil;
+    NSBundle *framework = [NSBundle bundleWithPath:
+        [bundle.privateFrameworksPath stringByAppendingPathComponent:@"Sparkle.framework"]];
+    NSError *error = nil;
+    if (!framework || ![framework loadAndReturnError:&error]) {
+        NSLog(@"BloodPad: no Sparkle: %@", error.localizedDescription ?: @"not in the bundle");
+        return nil;
+    }
+    BPUpdates *made = [BPUpdates new];
+    made.stepAside = stepAside;
+    made.controller = [(id<BPSparkleController>)[NSClassFromString(@"SPUStandardUpdaterController") alloc]
+        initWithStartingUpdater:NO updaterDelegate:made userDriverDelegate:made];
+    if (!made.controller || !BPLaunchUpdates(made, &error)) {
+        NSLog(@"BloodPad: Sparkle did not start: %@", error.localizedDescription);
+        return nil;
+    }
+    return made;
+}
+
 BPData *bp_decode(const uint8_t *bytes, size_t count) {
     @autoreleasepool {
         releasePage = nil;
@@ -706,10 +802,23 @@ BPData *bp_decode(const uint8_t *bytes, size_t count) {
     }
 }
 
+static BPUpdates *updates;
+int32_t BPDaily(BPUpdates *target, BOOL starting, int32_t daily) {
+    if (daily >= 0) dailyWanted = daily != 0;
+    [target follow:dailyWanted];
+    return (target || starting ? 1 : 0) | (dailyWanted ? 2 : 0);
+}
+int32_t bp_daily(int32_t daily) {
+    @autoreleasepool {
+        BOOL starting = !updatesTried && [NSBundle.mainBundle objectForInfoDictionaryKey:@"SUFeedURL"];
+        return BPDaily(updates, starting, daily);
+    }
+}
 void bp_check(void) {
     @autoreleasepool {
         if (fetching || feedResult) return;
         releasePage = nil;
+        if (updates) { [updates probe]; return; }
         NSURL *url = sourceURL();
         if (!url) { feedResult = feedRow(@"missing", @"", @""); return; }
         fetching = YES;
@@ -737,6 +846,7 @@ BPData *bp_checked(void) {
 }
 
 int32_t bp_release_page(void) {
+    if (updates) { [updates check:nil]; return 1; }
     return releasePage && [NSWorkspace.sharedWorkspace openURL:releasePage];
 }
 // Keep in sync with load_symbols. Render the template only once, without
@@ -958,6 +1068,18 @@ void BPSettingsItem(NSMenu *bar, id target) {
     menu.itemArray[index].title = say(@"Settings…", @"Einstellungen…");
 }
 
+// Right below Settings…, once, in the current language. Call after BPSettingsItem.
+void BPUpdatesItem(NSMenu *bar, id target) {
+    NSMenu *menu = bar.numberOfItems ? bar.itemArray[0].submenu : nil;
+    if (!menu || !target) return;
+    NSInteger index = [menu indexOfItemWithTarget:target andAction:@selector(check:)];
+    if (index < 0) {
+        index = MIN(1, menu.numberOfItems);
+        [menu insertItemWithTitle:@"" action:@selector(check:) keyEquivalent:@"" atIndex:index].target = target;
+    }
+    menu.itemArray[index].title = say(@"Check for Updates…", @"Nach Updates suchen…");
+}
+
 // Layers join the layer tree only with the first display, views are there at once.
 static void metalLayers(NSView *view, void (^use)(CAMetalLayer *)) {
     if ([view.layer isKindOfClass:CAMetalLayer.class]) use((CAMetalLayer *)view.layer);
@@ -1001,6 +1123,16 @@ void bp_panel(int32_t state) {
     }
     events.shown = state != 0;
     if (state) BPSettingsItem(NSApp.mainMenu, events);
+    if (state) BPUpdatesItem(NSApp.mainMenu, updates);
+    static dispatch_once_t once;
+    // After the first panel, so loading Sparkle does not delay it.
+    if (state) dispatch_once(&once, ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            updates = BPStartUpdates(NSBundle.mainBundle, ^{ [events resigned:nil]; });
+            updatesTried = YES;
+            BPUpdatesItem(NSApp.mainMenu, updates);
+        });
+    });
     if (state) {
         events.panel = BPPanelWindow(NSApp.windows) ?: NSApp.keyWindow ?: NSApp.orderedWindows.firstObject ?: events.panel;
         if (events.panel && !events.panel.isKeyWindow) [events.panel makeKeyAndOrderFront:nil];

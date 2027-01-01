@@ -52,7 +52,9 @@ cd BloodPad
 open .blood/build/BloodPad.app
 ```
 
-`bundle.sh` builds offline, creates the icon sets and signs the app ad hoc. It does not install, notarize or create a DMG.
+`bundle.sh` also needs Sparkle 2.11.2, which is not in this repository. Unpack [Sparkle-2.11.2.tar.xz](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.2) (SHA-256 `5bf1bedbee125ed4de7fa2499969976ba5bd8e2a5bd0c2e3a6ad8757178ac528`) anywhere and set `SPARKLE_DIR` to that folder. The default is `/Volumes/Predator/Developer/BloodPad/Sparkle/2.11.2`.
+
+`bundle.sh` builds offline, embeds Sparkle, creates the icon sets and signs the app ad hoc. It does not install, notarize or create a DMG.
 
 ## Using BloodPad
 
@@ -69,6 +71,7 @@ open .blood/build/BloodPad.app
 | Move an app to another page | Drag it to the left or right edge and pause there |
 | Hide an app | Right-click it and choose **Hide from BloodPad** |
 | Open settings | Press ⌘, or click the gear, or choose **BloodPad → Settings…** in the menu bar |
+| Check for a new version | Choose **BloodPad → Check for Updates…** in the menu bar, or Settings → About & Updates |
 | Hide the gear | Settings → Appearance → Hide Settings button |
 | Go back one step | Press Escape |
 | Quit | Settings → General → Quit |
@@ -137,7 +140,21 @@ Settings are written atomically to `~/Library/Application Support/BloodPad/setti
 
 ### Updates
 
-No update source is configured in this build, so an update check makes no network request; get new versions from the releases page. The daily check is off by default. A future source goes into the `BloodPadReleaseSource` key of `Info.plist` as an HTTPS endpoint returning one JSON object with `tag_name`, `draft`, `prerelease`, `html_url` and optionally `body`. Updates are never installed automatically.
+BloodPad uses [Sparkle 2](https://sparkle-project.org). Versions up to 1.2.1 do not contain it and need one last manual download.
+
+- **Feed.** Sparkle reads `https://enrzh.github.io/BloodPad/appcast.xml`, which is [`docs/appcast.xml`](docs/appcast.xml) served by GitHub Pages from `/docs` on `main`. It is fetched whenever you ask, and about once a day if **Check for updates daily** is on (off by default). No system profile is sent.
+- **Your choice.** Nothing is downloaded or installed until you confirm it in the update dialog. The daily check never interrupts you: it puts a badge on the Dock icon, and the dialog opens when you choose **Check for Updates…**.
+- **Settings.** **Check Now** under About & Updates asks the same feed without a dialog. **Check for updates daily** there turns Sparkle's daily check on or off.
+- **Signatures.** Every update must carry an EdDSA signature matching `SUPublicEDKey` in `Info.plist`. The private key exists only in the maintainer's macOS Keychain.
+- **Ad-hoc signing.** BloodPad has no Developer ID, so the EdDSA signature is the only proof of origin for an update. macOS may ask for permission to let BloodPad manage apps when it replaces itself, and privacy permissions may have to be granted again.
+
+To publish a version, raise `version` in `bundle.sh` (Sparkle compares it with the feed), build the DMG and run:
+
+```sh
+./scripts/update-appcast.sh 1.2.2 path/to/BloodPad-1.2.2-macOS.dmg
+```
+
+It signs the DMG with the Keychain key and writes the entry. Upload exactly that DMG to the release first, then push the feed. Builds without Sparkle in the bundle can still use an HTTPS endpoint in the `BloodPadReleaseSource` key, returning one JSON object with `tag_name`, `draft`, `prerelease`, `html_url` and optionally `body`.
 
 ### Native bridge
 
@@ -156,14 +173,15 @@ Declared in [`native/BloodPad.h`](native/BloodPad.h). Input paths are absolute U
 | `bp_symbol` | Main thread. System symbol as 64 × 64 RGBA8. |
 | `bp_open` | Main thread. 0 rejects without a callback. 1 promises exactly one callback on the main queue; keep the context valid until then. Error text is valid only during the callback. Success does not confirm that the app took focus. |
 | `bp_launch`, `bp_launch_state`, `bp_detach` | One launch at a time through `bp_open`. State 0 pending, 1 success, −1 failure. `bp_detach` forgets the pending result without cancelling the launch. |
-| `bp_panel`, `bp_event`, `bp_previous`, `bp_active`, `bp_front` | Panel events in order, whether BloodPad is active, and the process IDs used to hand focus back. `bp_panel` also adds **Settings…** (⌘,) to the app menu. No global key monitors. |
+| `bp_panel`, `bp_event`, `bp_previous`, `bp_active`, `bp_front` | Panel events in order, whether BloodPad is active, and the process IDs used to hand focus back. `bp_panel` also adds **Settings…** (⌘,) and, if Sparkle is in the bundle, **Check for Updates…** to the app menu. No global key monitors. |
 | `bp_fade` | Main thread. Panel opacity from 0 to 1. Below 0.05, clicks pass through. |
 | `bp_surfaces` | Main thread. 0 releases the drawing surfaces of the hidden panel, 1 restores them before the next frame. |
 | `bp_menu` | Main thread. Shows the context menu at the pointer: 0 dismissed, 1 open, 2 hide. |
 | `bp_english` | 1 for an English interface, 0 for German. Takes one language identifier; empty uses the first preferred language of macOS. |
 | `bp_badge`, `bp_badge_pixels` | Main thread. Sets or previews BloodPad's own icon, 0 to 3. Applies while the app is running. |
 | `bp_records`, `bp_add`, `bp_save`, `bp_load` | Builds, writes and reads the settings records, three UTF-8 fields each. |
-| `bp_check`, `bp_checked`, `bp_decode`, `bp_release_page` | Update check, its result, response parsing and opening the release page. |
+| `bp_daily` | Main thread. Turns Sparkle's daily check on (1) or off (0), −1 only asks. Returns 1 if Sparkle does the daily check, plus 2 if it is on. |
+| `bp_check`, `bp_checked`, `bp_decode`, `bp_release_page` | Update check through Sparkle or `BloodPadReleaseSource`, its result, response parsing and opening the update dialog or release page. |
 | `bp_info`, `bp_colors`, `bp_seconds`, `bp_ticks`, `bp_measurement` | Version and system state, system colours, clocks and the search measurement. |
 | `bp_release` | Release every snapshot, task and icon exactly once. NULL is allowed. |
 
@@ -171,7 +189,7 @@ Declared in [`native/BloodPad.h`](native/BloodPad.h). Input paths are absolute U
 
 - Only modern app bundles with an executable in `Contents/MacOS` are listed. Binary format, signature and architecture are not checked.
 - Hidden files, package contents and unreadable subfolders may be missing from a scan.
-- Not covered by the automated tests: real trackpad and mouse input, focus changes, actual app launches, multiple displays, Retina, VoiceOver and the global shortcut.
+- Not covered by the automated tests: real trackpad and mouse input, focus changes, actual app launches, multiple displays, Retina, VoiceOver, the global shortcut and installing an update.
 
 ## Support
 

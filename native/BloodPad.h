@@ -71,7 +71,8 @@ int32_t bp_menu(int32_t can_hide);
 // field 1 "folder" for an existing folder or "new" for an app to start a folder with.
 void bp_menu_moves(const BPData *rows);
 int32_t bp_front(void);
-// 1 shown, 0 hidden, -1 finished. Showing also keeps Settings… in the app menu.
+// 1 shown, 0 hidden, -1 finished. Showing also keeps Settings… and, with
+// Sparkle in the bundle, Check for Updates… in the app menu.
 void bp_panel(int32_t state);
 // Next signal: 0 none, 1 reopen, 2 focus lost, 3 Escape, 4 ⌘, in the panel, 5 Settings… in the app menu.
 int32_t bp_event(void);
@@ -90,9 +91,14 @@ BPData *bp_info(void);
 uint64_t bp_seconds(void);
 uint64_t bp_ticks(void);
 void bp_measurement(uint64_t ns);
+// Main thread. Asks Sparkle without a dialog if it is in the bundle, else BloodPadReleaseSource.
 void bp_check(void);
+// Main thread. 1 or 0 turns Sparkle's own daily check on or off, also before Sparkle has started.
+// -1 changes nothing. Returns 1 if Sparkle does the daily check, plus 2 if it is switched on.
+int32_t bp_daily(int32_t daily);
 BPData *bp_checked(void);
 BPData *bp_decode(const uint8_t *, size_t);
+// Opens Sparkle's update dialog, else the release page.
 int32_t bp_release_page(void);
 #ifdef __cplusplus
 }
