@@ -2,8 +2,7 @@ namespace bloodpad
 
 priv fn paint(mut sh: ui.Window, mut scene: ui.Scene<Action>, mut s: Launcher) needs { ui.WindowHost } {
     let kind = scene.step_host(s, mut sh)
-    // The display link runs only while something moves.
-    let _ = sh.present(mut scene, kind, scene.wants_frame() || s.slide != 0 || s.drag.active)
+    let _ = sh.present(mut scene, kind, true)
     s.dirty = false
 }
 

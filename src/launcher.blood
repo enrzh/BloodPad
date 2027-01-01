@@ -300,7 +300,7 @@ impl ui.App<Action> for Launcher {
                 } else { desktop(s, mut v, hint) }
             }
             if s.page != 0 && s.page != 4 {
-                let shade = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.42)), fade_enter: true, fade_exit: true })
+                let shade = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.42)), fade_enter: true })
                 v.col("overlay", ui.Box { h: .Fixed(h), w: .Fixed(w), align: .Center, justify: .Center, style: shade }) { mut v =>
                     settings_view(s, mut v)
                 }
