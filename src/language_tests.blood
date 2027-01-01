@@ -1,0 +1,111 @@
+namespace bloodpad
+
+priv fn speaker(english: bool) -> Launcher {
+    let s = launcher()
+    s.english = english
+    s.loading = false
+    s.version = "1.1.0"
+    s
+}
+
+// Every text and VoiceOver label of one frame.
+priv fn drawn(s: Launcher) -> str {
+    let scene = ui.Scene.open<Action>(1024, 1440.0, 900.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    std.text.from_utf8_lossy(scene.slab.v.decl.bytes.view_of())
+}
+
+test "only German as the first language gives a German interface" {
+    provide { MacApps } {
+        for tag in ["de", "de-DE", "de_AT", "DE-ch"] { assert MacApps.english(std.bytes.of_str(tag)) == 0 }
+        for tag in ["en", "en-DE", "fr-FR", "zh-Hans", "den", "nds-DE"] { assert MacApps.english(std.bytes.of_str(tag)) == 1 }
+    }
+}
+
+test "every text has one English counterpart" {
+    for i in 0..PHRASES.len() {
+        let (de, en) = PHRASES[i]
+        assert de.len > 0 && en.len > 0 && de != en && english(de) == en
+        assert de.ends_with(" ") == en.ends_with(" ")
+        for j in i + 1..PHRASES.len() { assert PHRASES[j].0 != de }
+    }
+    assert english("Mail") == "Mail" && english("") == ""
+    assert english("Seite 12") == "Page 12" && english(restore_label("Ordner")) == "Show · Ordner"
+}
+
+test "search, toolbar, folders and pages speak both languages" {
+    for en in [true, false] {
+        let s = speaker(en)
+        let rows = std.Vec.new<App>()
+        for name in ["A", "B", "C"] { rows.push(app(name, std.text.concat("/", name), name)) }
+        publish(mut s, rows, false)
+        s.columns = 2
+        s.lines = 1
+        let grid = drawn(s)
+        for text in ["Apps suchen", "Apps neu einlesen", "Einstellungen", "Seite 1", "Seite 2"] {
+            assert grid.contains(say(s, text)) && grid.contains(english(text)) == en
+        }
+        // A new folder is named in the language of the interface and keeps that name.
+        s.page = 0
+        move_selected(mut s, "id:B")
+        assert s.groups.len() == 1 && s.groups[0].title == (if en { "Folder" } else { "Ordner" })
+        s.english = !en
+        assert s.groups[0].title == (if en { "Folder" } else { "Ordner" })
+        s.english = en
+        saved(mut s, true)
+        enter_folder(mut s, s.groups[0].key.clone())
+        assert drawn(s).contains(if en { "Close folder" } else { "Ordner schließen" })
+    }
+}
+
+test "settings pages speak both languages without leftovers" {
+    for en in [true, false] {
+        for page in [1u32, 2, 3, 5] {
+            for step in 0..3u64 {
+                let s = speaker(en)
+                s.hidden.push(app("m", "/M.app", "Mail"))
+                if step == 0 { s.hidden.clear() }
+                if step == 1 { s.newer = true; s.last = 5; s.stamp = "1/1/27"; s.result = "Neue Version 2.0" }
+                if step == 2 { s.checking = true; s.loading = true; s.conflict = true }
+                switch_page(mut s, page)
+                let text = drawn(s)
+                assert text.contains(say(s, page_title(page)))
+                for (de, other) in PHRASES {
+                    // Short words can be part of longer ones in the other language.
+                    if en && de.len > 3 { assert !text.contains(de) }
+                    if !en && other.len > 6 { assert !text.contains(other) }
+                }
+                if page == 1 && step == 0 {
+                    for de in ["Tastaturkurzbefehl", "BloodPad öffnen", "Aus", "App-Liste", "Neu einlesen", "BloodPad beenden", "Beenden", "Einstellungen schließen"] { assert text.contains(say(s, de)) }
+                }
+                if page == 2 && step == 1 { assert text.contains(if en { "Show · Mail" } else { "Einblenden · Mail" }) }
+                if page == 3 && step == 0 { assert text.contains(if en { "Not checked yet" } else { "Noch nicht geprüft" }) }
+                if page == 3 && step == 1 {
+                    assert text.contains(if en { "New version 2.0" } else { "Neue Version 2.0" })
+                    assert text.contains(if en { "Last checked: 1/1/27" } else { "Letzte Prüfung: 1/1/27" })
+                }
+                if page == 5 { for i in 0..4u32 { assert text.contains(say(s, icon_label(i))) } }
+            }
+        }
+    }
+}
+
+test "status and update results translate what is written and stored" {
+    let s = speaker(true)
+    assert say(s, status_text(s)) == "No apps found"
+    s.incomplete = true
+    assert say(s, status_text(s)) == "The app folders could not be read."
+    s.pending = true
+    assert say(s, status_text(s)) == "Opening app…"
+    s.damaged = true
+    assert say(s, status_text(s)) == "Settings are damaged or unreadable. The file was left unchanged."
+    s.english = false
+    assert say(s, status_text(s)) == "Einstellungen beschädigt oder unlesbar. Datei bleibt unverändert."
+    assert english(update_result("1.9", "stable", "v1.10")) == "New version v1.10"
+    assert english(update_result("1.9", "stable", "1.9")) == "BloodPad is up to date."
+    for state in ["missing", "offline", "timeout", "preview", "invalid"] {
+        assert english(update_result("1.9", state, "")) != update_result("1.9", state, "")
+    }
+}

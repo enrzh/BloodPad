@@ -735,6 +735,26 @@ int BPPanelKey(BOOL shown, BOOL active, BOOL own, NSUInteger code, NSUInteger fl
 }
 @end
 
+// German only if it is the first choice, English for everyone else.
+BOOL BPEnglish(NSArray<NSString *> *languages) {
+    NSString *first = [languages.firstObject stringByReplacingOccurrencesOfString:@"_" withString:@"-"];
+    return ![[first componentsSeparatedByString:@"-"].firstObject.lowercaseString isEqual:@"de"];
+}
+
+// Tests set the languages here, nil follows macOS.
+NSArray<NSString *> *BPLanguages;
+static NSString *say(NSString *english, NSString *german) {
+    return BPEnglish(BPLanguages ?: NSLocale.preferredLanguages) ? english : german;
+}
+
+int32_t bp_english(const uint8_t *preferred, size_t length) {
+    @autoreleasepool {
+        if (!length) return BPEnglish(BPLanguages ?: NSLocale.preferredLanguages);
+        NSString *tag = [[NSString alloc] initWithBytes:preferred length:length encoding:NSUTF8StringEncoding];
+        return BPEnglish(tag ? @[tag] : @[]);
+    }
+}
+
 @interface BPMenuTarget : NSObject
 @property(nonatomic) NSInteger choice;
 @end
@@ -745,10 +765,10 @@ int BPPanelKey(BOOL shown, BOOL active, BOOL own, NSUInteger code, NSUInteger fl
 NSMenu *BPTileMenu(id target, BOOL canHide) {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
     menu.autoenablesItems = NO;
-    NSMenuItem *open = [menu addItemWithTitle:@"Öffnen" action:@selector(pick:) keyEquivalent:@""];
+    NSMenuItem *open = [menu addItemWithTitle:say(@"Open", @"Öffnen") action:@selector(pick:) keyEquivalent:@""];
     open.tag = 1;
     [menu addItem:NSMenuItem.separatorItem];
-    NSMenuItem *hide = [menu addItemWithTitle:@"Aus BloodPad ausblenden" action:@selector(pick:) keyEquivalent:@""];
+    NSMenuItem *hide = [menu addItemWithTitle:say(@"Hide from BloodPad", @"Aus BloodPad ausblenden") action:@selector(pick:) keyEquivalent:@""];
     hide.tag = 2;
     hide.enabled = canHide;
     open.target = hide.target = target;
@@ -772,9 +792,9 @@ void BPAddMoves(NSMenu *menu, id target, NSArray *rows) {
     }];
     if (partners.numberOfItems) {
         if (places.numberOfItems) [places addItem:NSMenuItem.separatorItem];
-        [places addItemWithTitle:@"Neuer Ordner mit" action:NULL keyEquivalent:@""].submenu = partners;
+        [places addItemWithTitle:say(@"New Folder with", @"Neuer Ordner mit") action:NULL keyEquivalent:@""].submenu = partners;
     }
-    NSMenuItem *entry = [[NSMenuItem alloc] initWithTitle:@"In Ordner verschieben" action:NULL keyEquivalent:@""];
+    NSMenuItem *entry = [[NSMenuItem alloc] initWithTitle:say(@"Move to Folder", @"In Ordner verschieben") action:NULL keyEquivalent:@""];
     entry.submenu = places;
     [menu insertItem:entry atIndex:2];
     [menu insertItem:NSMenuItem.separatorItem atIndex:3];

@@ -18,6 +18,7 @@ pub extern service MacApps {
     fn active() -> i32 = "bp_active"
     fn colors(mut out: [u8]) = "bp_colors"
     fn front() -> i32 = "bp_front"
+    fn english(preferred: [u8]) -> i32 = "bp_english"
     fn info() -> std.ffi.Ptr<()> = "bp_info"
     fn seconds() -> u64 = "bp_seconds"
     fn ticks() -> u64 = "bp_ticks"

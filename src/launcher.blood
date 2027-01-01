@@ -28,6 +28,8 @@ pub enum Action {
 }
 
 pub struct Launcher {
+    // Set from the system at the start and on every opening. Without it texts stay as written, in German.
+    english: bool = false
     extensions: std.Vec<ExtraRecord>
     palette: std.Vec<u8>
     groups: std.Vec<Folder>
@@ -269,6 +271,7 @@ pub fn scroll_grid(mut s: Launcher, delta: i32) {
     }
 }
 
+/// As written in the source. say() translates it for display.
 pub fn status_text(s: Launcher) -> str {
     if s.damaged { return "Einstellungen beschädigt oder unlesbar. Datei bleibt unverändert." }
     if s.write_error { return "Einstellungen konnten nicht gespeichert werden." }

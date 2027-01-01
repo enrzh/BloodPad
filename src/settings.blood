@@ -120,9 +120,9 @@ priv fn segment(mut v: ui.View<Action>, id: str, text: str, active: bool, choice
 priv fn shortcut_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: Inks) {
     let well = v.style(ui.Style { radius: 7.0, bg: .Some(ui.Color.srgb(62, 62, 66, 1.0)) })
     v.row("keys", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
-        if g.body >= 300.0 { labels(mut v, "BloodPad öffnen", "", inks) }
+        if g.body >= 300.0 { labels(mut v, say(s, "BloodPad öffnen"), "", inks) }
         v.row("segments", ui.Box { w: .Fixed(172.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: well }) { mut v =>
-            segment(mut v, "none", "Aus", s.hotkey == 0, 0)
+            segment(mut v, "none", say(s, "Aus"), s.hotkey == 0, 0)
             segment(mut v, "b", "⌃⌥B", s.hotkey == 1, 1)
             segment(mut v, "p", "⌃⌥P", s.hotkey == 2, 2)
         }
@@ -142,10 +142,10 @@ priv fn icon_choices(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, ink
             v.col_ix(i, ui.Box { w: .Fixed(cell), h: .Fixed(size + 32.0), align: .Center, justify: .Center, gap: 2.0, style: frame }) { mut v =>
                 if i < s.badges.len() && !s.badges[i].is_none() { v.image("icon", ui.Size.new(size, size), s.badges[i]) }
                 else { missing_app(s, mut v, size) }
-                if !g.compact { v.text_box("label", icon_label(style), .Fixed(cell - 4.0), .Fixed(16.0), inks.centre) }
+                if !g.compact { v.text_box("label", say(s, icon_label(style)), .Fixed(cell - 4.0), .Fixed(16.0), inks.centre) }
             }
             v.on_click(.Icon { style: style })
-            v.describe_click_label(icon_label(style))
+            v.describe_click_label(say(s, icon_label(style)))
             v.describe_radio(active)
         }
     }
@@ -163,8 +163,8 @@ priv fn hidden_rows(s: Launcher, mut v: ui.View<Action>, inks: Inks) {
             else { missing_app(s, mut v, 28.0) }
             v.text_box("app", s.hits[i].name, .Fill, .Fixed(18.0), inks.body)
             if !s.damaged {
-                push_button(mut v, "restore", "Einblenden", 88.0, .Restore { index: i })
-                v.describe_click_label(restore_label(s.hits[i].name))
+                push_button(mut v, "restore", say(s, "Einblenden"), 88.0, .Restore { index: i })
+                v.describe_click_label(say(s, restore_label(s.hits[i].name)))
             }
         }
     }
@@ -184,11 +184,11 @@ priv fn note(mut v: ui.View<Action>, id: str, text: str, inks: Inks) {
 
 priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.StyleId, inks: Inks) {
     if s.page == 5 {
-        section(mut v, "icon-title", "App-Symbol", inks)
+        section(mut v, "icon-title", say(s, "App-Symbol"), inks)
         v.col("icon-group", ui.Box { style: group }) { mut v => icon_choices(s, mut v, g, inks) }
-        note(mut v, "icon-note", "Gilt im Dock und im Programmumschalter, solange BloodPad läuft.", inks)
+        note(mut v, "icon-note", say(s, "Gilt im Dock und im Programmumschalter, solange BloodPad läuft."), inks)
         v.col("grid-group", ui.Box { style: group }) { mut v =>
-            switch_row(s, mut v, "refresh", "Aktualisieren-Taste anzeigen", s.refresh_button, .ToggleRefresh, inks)
+            switch_row(s, mut v, "refresh", say(s, "Aktualisieren-Taste anzeigen"), s.refresh_button, .ToggleRefresh, inks)
         }
     } else if s.page == 3 {
         v.row("identity", ui.Box { h: .Fixed(72.0), align: .Center, gap: 12.0 }.with_pad_xy(4.0, 0.0)) { mut v =>
@@ -197,28 +197,28 @@ priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.S
             labels(mut v, "BloodPad", std.text.concat("Version ", s.version), inks)
         }
         v.col("update-group", ui.Box { style: group }) { mut v =>
-            switch_row(s, mut v, "daily", "Täglich nach Updates suchen", s.daily, .Automatic, inks)
+            switch_row(s, mut v, "daily", say(s, "Täglich nach Updates suchen"), s.daily, .Automatic, inks)
             divider(mut v, "after-daily")
-            let result: str = if s.checking { "Prüfung läuft …" } else { s.result.clone() }
-            if s.checking { v.row("check", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(12.0, 0.0)) { mut v => labels(mut v, "Softwareupdate", result, inks) } }
-            else if s.newer { button_row(mut v, "release", "Softwareupdate", result, "Öffnen …", 88.0, .Release, inks) }
-            else { button_row(mut v, "check", "Softwareupdate", result, "Jetzt prüfen", 100.0, .Check, inks) }
+            let result: str = if s.checking { say(s, "Prüfung läuft …") } else { say(s, s.result) }
+            if s.checking { v.row("check", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(12.0, 0.0)) { mut v => labels(mut v, say(s, "Softwareupdate"), result, inks) } }
+            else if s.newer { button_row(mut v, "release", say(s, "Softwareupdate"), result, say(s, "Öffnen …"), 88.0, .Release, inks) }
+            else { button_row(mut v, "check", say(s, "Softwareupdate"), result, say(s, "Jetzt prüfen"), 100.0, .Check, inks) }
         }
-        note(mut v, "stamp", if s.last > 0 { std.text.concat("Letzte Prüfung: ", s.stamp) } else { s.stamp }, inks)
+        note(mut v, "stamp", say(s, if s.last > 0 { std.text.concat("Letzte Prüfung: ", s.stamp) } else { "Noch nicht geprüft" }), inks)
         if s.newer && s.notes.len > 0 {
             v.row("notes", ui.Box { h: .Hug }.with_pad_xy(12.0, 2.0)) { mut v =>
                 v.text_box("text", s.notes, .Fill, .Fixed(64.0), inks.detail)
             }
         }
     } else {
-        section(mut v, "key-title", "Tastaturkurzbefehl", inks)
+        section(mut v, "key-title", say(s, "Tastaturkurzbefehl"), inks)
         v.col("key-group", ui.Box { style: group }) { mut v => shortcut_row(s, mut v, g, inks) }
-        note(mut v, "key-note", "Öffnet BloodPad aus jeder App.", inks)
+        note(mut v, "key-note", say(s, "Öffnet BloodPad aus jeder App."), inks)
         v.col("app-group", ui.Box { style: group }) { mut v =>
-            if s.loading { v.row("scan", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(12.0, 0.0)) { mut v => labels(mut v, "App-Liste", "Apps werden eingelesen …", inks) } }
-            else { button_row(mut v, "scan", "App-Liste", if s.incomplete { "Einige Ordner waren nicht lesbar." } else { "Sucht nach neuen und entfernten Apps." }, "Neu einlesen", 100.0, .Refresh, inks) }
+            if s.loading { v.row("scan", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(12.0, 0.0)) { mut v => labels(mut v, say(s, "App-Liste"), say(s, "Apps werden eingelesen …"), inks) } }
+            else { button_row(mut v, "scan", say(s, "App-Liste"), if s.incomplete { say(s, "Einige Ordner waren nicht lesbar.") } else { say(s, "Sucht nach neuen und entfernten Apps.") }, say(s, "Neu einlesen"), 100.0, .Refresh, inks) }
             divider(mut v, "after-scan")
-            button_row(mut v, "quit", "BloodPad beenden", "Der Kurzbefehl ist danach nicht mehr aktiv.", "Beenden", 100.0, .Quit, inks)
+            button_row(mut v, "quit", say(s, "BloodPad beenden"), say(s, "Der Kurzbefehl ist danach nicht mehr aktiv."), say(s, "Beenden"), 100.0, .Quit, inks)
         }
     }
 }
@@ -233,10 +233,10 @@ priv fn category(s: Launcher, mut v: ui.View<Action>, id: str, page: u32, action
         v.col("badge", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: badge }) { mut v =>
             symbol(s, mut v, index, 14.0)
         }
-        if !narrow { v.text_box("category", page_title(page), .Fill, .Fixed(18.0), ink) }
+        if !narrow { v.text_box("category", say(s, page_title(page)), .Fill, .Fixed(18.0), ink) }
     }
     v.on_click(action.clone())
-    v.describe_click_label(page_title(page))
+    v.describe_click_label(say(s, page_title(page)))
     v.describe_radio(active)
 }
 
@@ -267,17 +267,17 @@ pub fn settings_view(s: Launcher, mut v: ui.View<Action>) {
         }
         v.col("body", ui.Box { w: .Fixed(g.body + g.pad * 2.0), h: .Fill }.with_pad_xy(g.pad, 0.0)) { mut v =>
             v.row("heading", ui.Box { h: .Fixed(SETTINGS_HEAD), align: .Center }) { mut v =>
-                v.text_box("title", page_title(s.page), .Fill, .Fixed(22.0), inks.title)
-                round_tool(s, mut v, "close", 3, "Einstellungen schließen", .Done)
+                v.text_box("title", say(s, page_title(s.page)), .Fill, .Fixed(22.0), inks.title)
+                round_tool(s, mut v, "close", 3, say(s, "Einstellungen schließen"), .Done)
             }
             if s.page == 2 {
                 if !s.hits.is_empty() {
                     v.col("hidden-group", ui.Box { style: group }) { mut v => hidden_rows(s, mut v, inks) }
                 }
-                note(mut v, "status", if warning || !s.hits.is_empty() { status_text(s) }
-                    else { "Keine ausgeblendeten Apps. Rechtsklick auf eine App im Raster blendet sie aus." }, inks)
+                note(mut v, "status", if warning || !s.hits.is_empty() { say(s, status_text(s)) }
+                    else { say(s, "Keine ausgeblendeten Apps. Rechtsklick auf eine App im Raster blendet sie aus.") }, inks)
             } else {
-                if warning { note(mut v, "status", status_text(s), inks) }
+                if warning { note(mut v, "status", say(s, status_text(s)), inks) }
                 // One scroll position per category.
                 v.scroll(page_title(s.page), ui.Box { h: .Fill, gap: 4.0 }) { mut v => form(s, mut v, g, group, inks) }
             }

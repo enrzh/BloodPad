@@ -129,7 +129,7 @@ priv fn put_together(mut s: Launcher, source: str, target: str) -> str {
         let keys = std.Vec.new<str>()
         keys.push(target.clone())
         keys.push(source.clone())
-        s.groups.push(Folder { key: key.clone(), title: "Ordner", members: move keys })
+        s.groups.push(Folder { key: key.clone(), title: say(s, "Ordner"), members: move keys })
         for i in 0..s.order.len() {
             if s.order[i] == target { s.order[i] = key.clone() }
         }

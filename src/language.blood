@@ -1,0 +1,86 @@
+namespace bloodpad
+
+// Interface texts are written in German in the source, and settings.plist holds them that way.
+// say() puts them into English at the moment they are shown, so a stored update result or a
+// change of the system language never leaves the two languages mixed.
+
+/// A text that ends with a space stands in front of a name, number or date.
+pub const PHRASES: [(str, str); 62] = [
+    // Status
+    ("Einstellungen beschädigt oder unlesbar. Datei bleibt unverändert.", "Settings are damaged or unreadable. The file was left unchanged."),
+    ("Einstellungen konnten nicht gespeichert werden.", "Settings could not be saved."),
+    ("Kürzel nicht verfügbar. Bitte ein anderes wählen.", "Shortcut unavailable. Please choose another one."),
+    ("App-Symbol konnte nicht geladen werden.", "The app icon could not be loaded."),
+    ("App wird geöffnet …", "Opening app…"),
+    ("Diese App konnte nicht geöffnet werden.", "This app could not be opened."),
+    ("Apps werden eingelesen …", "Scanning apps…"),
+    ("Keine ausgeblendeten Apps", "No hidden apps"),
+    ("Fehlende Apps bleiben vorgemerkt.", "Missing apps stay on this list."),
+    ("Die App-Ordner konnten nicht gelesen werden.", "The app folders could not be read."),
+    ("Keine Apps gefunden", "No apps found"),
+    ("Keine passenden Apps", "No matching apps"),
+    ("Einige App-Ordner konnten nicht gelesen werden.", "Some app folders could not be read."),
+    ("Pfeiltasten zum Auswählen     ↵  Öffnen     esc  Schließen", "Arrow keys to select     ↵  Open     esc  Close"),
+    // Grid and folders
+    ("Apps suchen", "Search apps"),
+    ("Apps neu einlesen", "Rescan apps"),
+    ("Einstellungen", "Settings"),
+    ("Seite ", "Page "),
+    ("Ordner", "Folder"),
+    ("Ordner schließen", "Close folder"),
+    // Settings
+    ("Allgemein", "General"),
+    ("Darstellung", "Appearance"),
+    ("Ausgeblendete Apps", "Hidden Apps"),
+    ("Info & Updates", "About & Updates"),
+    ("Einstellungen schließen", "Close settings"),
+    ("Tastaturkurzbefehl", "Keyboard Shortcut"),
+    ("BloodPad öffnen", "Open BloodPad"),
+    ("Aus", "Off"),
+    ("Öffnet BloodPad aus jeder App.", "Opens BloodPad from any app."),
+    ("App-Liste", "App list"),
+    ("Einige Ordner waren nicht lesbar.", "Some folders could not be read."),
+    ("Sucht nach neuen und entfernten Apps.", "Looks for new and removed apps."),
+    ("Neu einlesen", "Rescan"),
+    ("BloodPad beenden", "Quit BloodPad"),
+    ("Der Kurzbefehl ist danach nicht mehr aktiv.", "The shortcut will no longer work."),
+    ("Beenden", "Quit"),
+    ("App-Symbol", "App Icon"),
+    ("Gilt im Dock und im Programmumschalter, solange BloodPad läuft.", "Used in the Dock and app switcher while BloodPad is running."),
+    ("Bubbly Rot", "Bubbly Red"),
+    ("Bubbly Bunt", "Bubbly Colorful"),
+    ("Solid Rot", "Solid Red"),
+    ("Solid Bunt", "Solid Colorful"),
+    ("Aktualisieren-Taste anzeigen", "Show rescan button"),
+    ("Einblenden", "Show"),
+    ("Einblenden · ", "Show · "),
+    ("Keine ausgeblendeten Apps. Rechtsklick auf eine App im Raster blendet sie aus.", "No hidden apps. Right-click an app in the grid to hide it."),
+    // Updates
+    ("Täglich nach Updates suchen", "Check for updates daily"),
+    ("Softwareupdate", "Software update"),
+    ("Öffnen …", "Open…"),
+    ("Jetzt prüfen", "Check Now"),
+    ("Prüfung läuft …", "Checking…"),
+    ("Noch nicht geprüft", "Not checked yet"),
+    ("Letzte Prüfung: ", "Last checked: "),
+    ("Keine Releasequelle eingerichtet.", "No update source is configured."),
+    ("Verbindung fehlgeschlagen.", "Connection failed."),
+    ("Zeitüberschreitung.", "The request timed out."),
+    ("Keine neue stabile Version.", "No new stable version."),
+    ("Ungültige Antwort.", "Invalid response."),
+    ("Unbekannte lokale Version.", "Unknown local version."),
+    ("Neue Version ", "New version "),
+    ("BloodPad ist aktuell.", "BloodPad is up to date."),
+    ("Release konnte nicht geöffnet werden.", "The release page could not be opened.")
+]
+
+pub fn english(text: str) -> str {
+    for (de, en) in PHRASES {
+        if text == de { return en.clone() }
+        if de.ends_with(" ") && text.starts_with(de) { return std.text.concat(en, text[de.len..text.len]) }
+    }
+    text.clone()
+}
+
+/// The interface text in the language of this launcher.
+pub fn say(s: Launcher, text: str) -> str { if s.english { english(text) } else { text.clone() } }

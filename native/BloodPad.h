@@ -76,6 +76,9 @@ void bp_surfaces(int32_t shown);
 int32_t bp_previous(void);
 int32_t bp_active(void);
 void bp_colors(uint8_t *, size_t);
+// 1 when the interface is English, 0 for German. Takes one language identifier such as
+// "de-DE"; empty asks for the first preferred language of macOS. Only German gives 0.
+int32_t bp_english(const uint8_t *preferred, size_t length);
 BPData *bp_info(void);
 uint64_t bp_seconds(void);
 uint64_t bp_ticks(void);

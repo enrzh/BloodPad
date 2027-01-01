@@ -10,7 +10,7 @@ BloodPad is written in Blood, with a thin Objective-C bridge to AppKit. No accou
 | --- | --- |
 | ![An open folder above the dimmed grid](docs/screenshots/folder.png) | ![Search results for "ma"](docs/screenshots/search.png) |
 
-<sub>Real captures of version 1.1.0 on a 1080p display, using a demo layout. The interface is currently in German; app names follow your system language.</sub>
+<sub>Real captures of version 1.1.0 on a 1080p display, using a demo layout. The interface is shown in German here; app names follow your system language.</sub>
 
 ## Features
 
@@ -21,6 +21,7 @@ BloodPad is written in Blood, with a thin Objective-C bridge to AppKit. No accou
 - **Full keyboard control.** Find and open any app without touching the mouse.
 - **Hidden apps.** Right-click an app to keep it out of the grid and search.
 - **Optional global shortcut.** ⌃⌥B or ⌃⌥P, off by default.
+- **English and German.** The interface is German if that is your first preferred language in macOS, and English otherwise.
 - **Native feel.** System icons, window material and context menus, with support for Reduce Motion.
 
 ### New in 1.1.0
@@ -66,10 +67,10 @@ open .blood/build/BloodPad.app
 | Rename a folder | Open it and click its title |
 | Take an app out of a folder | Drag it past the folder to the window edge and release it inside the window |
 | Move an app to another page | Drag it to the left or right edge and pause there |
-| Hide an app | Right-click it and choose "Aus BloodPad ausblenden" (Hide from BloodPad) |
+| Hide an app | Right-click it and choose **Hide from BloodPad** |
 | Open settings | Press ⌘, or click the gear |
 | Go back one step | Press Escape |
-| Quit | Settings → Allgemein (General) → Beenden (Quit) |
+| Quit | Settings → General → Quit |
 
 Settings also let you restore hidden apps, rescan your apps and choose one of four icons for BloodPad itself. Folders exist only inside BloodPad; your app files are never changed. A folder dissolves when only one app is left in it.
 
@@ -112,13 +113,15 @@ Project rules are in [LEITPLANKEN.md](LEITPLANKEN.md) and the original brief is 
 | `src/folders.blood`, `src/drag.blood` | Folders, drag and drop |
 | `src/motion.blood` | Paging and transitions |
 | `src/preferences.blood`, `src/settings.blood` | Stored settings and the settings panel |
+| `src/language.blood` | English and German interface texts |
 | `src/macos.blood` | Blood side of the native bridge |
 | `native/` | Objective-C bridge to public macOS APIs |
 
-- **Scanning.** BloodPad reads `/Applications`, `/System/Applications` and, if present, `~/Applications`. Each opening compares inode, modification time and size in the background and reads only new or changed bundles. The grid is never replaced while you drag, rename, swipe or launch. "Neu einlesen" (Rescan) reads everything again.
+- **Scanning.** BloodPad reads `/Applications`, `/System/Applications` and, if present, `~/Applications`. Each opening compares inode, modification time and size in the background and reads only new or changed bundles. The grid is never replaced while you drag, rename, swipe or launch. **Rescan** reads everything again.
 - **Identity.** Apps are keyed by bundle ID, or by exact path if there is none. Of several copies, the lexicographically smallest path wins. An app without an ID gets a new key when it moves.
 - **Search.** Prefix matches come before partial matches. Common Latin accents are ignored; full Unicode normalization and locale-aware sorting are not implemented.
 - **Icon cache.** 6 MB at 1x and 24 MB at 2x. Visible icons are never evicted and may exceed the limit. Neighbouring pages load while idle. Hiding keeps only the first page, and the drawing surfaces are released half a second later.
+- **Language.** Texts are written in German in the source and translated when shown; a new one needs its English entry in `src/language.blood`. The context menu has both languages in `native/BloodPad.m`. Folder names are never translated.
 - **Launching.** One request at a time. BloodPad stays open if a launch fails and hides if macOS has not answered after five seconds.
 - **Paging.** One gesture turns at most one page. Dragging back before release cancels it, and momentum does not count. Mouse wheel steps count as one gesture until a 180 ms pause.
 
@@ -155,6 +158,7 @@ Declared in [`native/BloodPad.h`](native/BloodPad.h). Input paths are absolute U
 | `bp_fade` | Main thread. Panel opacity from 0 to 1. Below 0.05, clicks pass through. |
 | `bp_surfaces` | Main thread. 0 releases the drawing surfaces of the hidden panel, 1 restores them before the next frame. |
 | `bp_menu` | Main thread. Shows the context menu at the pointer: 0 dismissed, 1 open, 2 hide. |
+| `bp_english` | 1 for an English interface, 0 for German. Takes one language identifier; empty uses the first preferred language of macOS. |
 | `bp_badge`, `bp_badge_pixels` | Main thread. Sets or previews BloodPad's own icon, 0 to 3. Applies while the app is running. |
 | `bp_records`, `bp_add`, `bp_save`, `bp_load` | Builds, writes and reads the settings records, three UTF-8 fields each. |
 | `bp_check`, `bp_checked`, `bp_decode`, `bp_release_page` | Update check, its result, response parsing and opening the release page. |

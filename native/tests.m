@@ -177,6 +177,37 @@ static void checkMoves(void) {
     CHECK(!bp_menu(1));
 }
 
+extern NSArray<NSString *> *BPLanguages;
+extern BOOL BPEnglish(NSArray<NSString *> *);
+static void checkLanguage(void) {
+    for (NSString *tag in @[@"de", @"de-DE", @"de_AT", @"DE-ch", @"de-Latn-DE"]) {
+        CHECK(!BPEnglish(@[tag, @"en-US"]) && bp_english(PATH(tag)) == 0);
+    }
+    for (NSString *tag in @[@"en", @"en-DE", @"fr-FR", @"zh-Hans", @"den", @"nds-DE", @"-"]) {
+        CHECK(BPEnglish(@[tag, @"de-DE"]) && bp_english(PATH(tag)) == 1);
+    }
+    CHECK(BPEnglish(@[]) && BPEnglish(nil) && bp_english((const uint8_t *)"\xff", 1) == 1);
+    NSDictionary *texts = @{
+        @"en-GB":@[@"Open", @"Move to Folder", @"New Folder with", @"Hide from BloodPad"],
+        @"de-DE":@[@"Öffnen", @"In Ordner verschieben", @"Neuer Ordner mit", @"Aus BloodPad ausblenden"]};
+    BPMenuProbe *probe = [BPMenuProbe new];
+    BPData *rows = bp_records();
+    addMove(rows, "Büro", "folder");
+    addMove(rows, "Mail", "new");
+    for (NSString *tag in texts) {
+        BPLanguages = @[tag];
+        CHECK(bp_english(NULL, 0) == [tag hasPrefix:@"en"]);
+        NSMenu *menu = BPTileMenu(probe, YES);
+        BPAddMoves(menu, probe, (__bridge NSArray *)rows);
+        NSMenu *places = menu.itemArray[2].submenu;
+        CHECK(([@[menu.itemArray[0].title, menu.itemArray[2].title, places.itemArray[2].title,
+                  menu.itemArray[4].title] isEqual:texts[tag]]));
+        CHECK([places.itemArray[0].title isEqual:@"Büro"]); // Names are never translated.
+    }
+    BPLanguages = nil;
+    bp_release(rows);
+}
+
 extern int BPPanelKey(BOOL, BOOL, BOOL, NSUInteger, NSUInteger);
 // Exercise the real event handlers without registering observers or opening windows.
 @interface BPTestInput : NSObject
@@ -427,6 +458,7 @@ int main(void) {
         checkAppIcons();
         checkMenu();
         checkMoves();
+        checkLanguage();
         checkCompositionEscape();
         checkReopenAcrossFocusLoss();
         checkDigest();

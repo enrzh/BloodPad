@@ -170,7 +170,7 @@ priv fn dots(s: Launcher, mut v: ui.View<Action>, rows: [App], page: Sheet) {
             }
             if page.live {
                 v.on_click(.Turn { number: i })
-                v.describe_click_label(dot_label(i + 1))
+                v.describe_click_label(say(s, dot_label(i + 1)))
             }
         }
     }
@@ -256,23 +256,23 @@ pub fn desktop(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId) {
             if !live {
                 let term = v.style(ui.Style { color: .Some(ui.Color.srgb(255, 255, 255, if s.query.len == 0 { 0.5 } else { 1.0 })), font: ui.Font { size_pt: 16.0 } })
                 v.row("term", ui.Box { w: .Fixed(g.search - 54.0), h: .Fixed(g.field_height), align: .Center }.with_pad_xy(8.0, 0.0)) { mut v =>
-                    v.text_box("text", if s.query.len == 0 { "Apps suchen" } else { s.query }, .Fill, .Fixed(22.0), term)
+                    v.text_box("text", if s.query.len == 0 { say(s, "Apps suchen") } else { s.query }, .Fill, .Fixed(22.0), term)
                 }
             }
             else {
-            v.field("query", "Apps suchen", s.query, ui.FieldSpec {
+            v.field("query", say(s, "Apps suchen"), s.query, ui.FieldSpec {
                 w: .Fixed(g.search - 54.0), h: .Fixed(g.field_height), font: .Some(ui.Font { size_pt: 16.0 }), style: field
             }) { move value => .Query { value: move value } }
             }
         }
         if !inside {
             v.on_click(desktop_click(true))
-            v.describe_click_label("Apps suchen")
+            v.describe_click_label(say(s, "Apps suchen"))
         }
         v.row("tools", ui.Box { w: .Fixed(g.wing), align: .Center, justify: .End, gap: 8.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
             if !inside {
-                if s.refresh_button { round_tool(s, mut v, "reload", 1, "Apps neu einlesen", .Refresh) }
-                round_tool(s, mut v, "settings", 2, "Einstellungen", .Settings)
+                if s.refresh_button { round_tool(s, mut v, "reload", 1, say(s, "Apps neu einlesen"), .Refresh) }
+                round_tool(s, mut v, "settings", 2, say(s, "Einstellungen"), .Settings)
             }
         }
     }
@@ -294,7 +294,7 @@ priv fn footer(s: Launcher, mut v: ui.View<Action>, rows: [App], page: Sheet, g:
         if pages_of(s, rows) > 1 { dots(s, mut v, rows, page) }
         if page.live && (rows.len() == 0 || s.loading || s.pending || s.failed || s.incomplete ||
             s.damaged || s.write_error || s.conflict || s.icon_error) {
-            v.text_box("hint", status_text(s), .Fill, .Fixed(36.0), hint)
+            v.text_box("hint", say(s, status_text(s)), .Fill, .Fixed(36.0), hint)
         }
     }
 }
@@ -313,12 +313,12 @@ pub fn folder_sheet(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId, near:
     v.col("sheet", ui.Box { h: .Fixed(v.height()), align: .Center, justify: .Center, style: pose }) { mut v =>
         v.row("folder-title", ui.Box { h: .Fixed(g.band), align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
             if s.page == 0 && open {
-                v.field("name", "Ordner", folder_title(s), ui.FieldSpec {
+                v.field("name", say(s, "Ordner"), folder_title(s), ui.FieldSpec {
                     w: .Fixed(smaller(320.0, v.width() - 112.0)), h: .Fixed(38.0),
                     font: .Some(ui.Font { size_pt: 21.0, align: .Center }), style: glass
                 }) { move value => .Rename { value: move value } }
                 v.on_click(.NameFocus)
-                round_tool(s, mut v, "close", 3, "Ordner schließen", .Close)
+                round_tool(s, mut v, "close", 3, say(s, "Ordner schließen"), .Close)
             } else { v.text("title", if open { folder_title(s) } else { s.flow.title }, hint) }
         }
         let tray = v.style(ui.Style { radius: 26.0, bg: .Some(ui.Color.srgb(15, 20, 33, 0.86)), clip_children: true })

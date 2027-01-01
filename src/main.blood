@@ -288,6 +288,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     if !sh.is_open() { return 2u8 }
     let previous = sh.launch_prev_pid()
     let s = launcher()
+    s.english = MacApps.english(std.bytes.of_str("")) == 1
     restore(mut s)
     let _ = sh.set_dock_icon_visible(true)
     let (width, height) = position(mut sh, mut s, 960.0, 680.0)
@@ -429,6 +430,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                 }
                 let (w, h) = position(mut sh, mut s, width, height)
                 if s.pending { MacApps.detach() }
+                s.english = MacApps.english(std.bytes.of_str("")) == 1
                 prepare_reopen(mut s, up, w, h)
                 if width != w || height != h {
                     // The host window stays alive. Do not wait for a resize event
