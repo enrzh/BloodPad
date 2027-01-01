@@ -364,3 +364,49 @@ test "a folder with pages still turns them inside its tray" {
     cancel_drag(mut s)
     assert s.folder == "folder:x" && s.first == 0 && s.hits.len() == 7
 }
+
+test "a release outside the window changes nothing while a page slides in" {
+    provide { MacApps } {
+        // Out of a folder of two or three, and an app of the grid itself.
+        for inside: u64 in [2u64, 3, 0] {
+            for back in [false, true] {
+                let s = two_folders(if inside == 0 { 2 } else { inside }, 7)
+                if inside == 0 { leave_folder(mut s); calm(mut s) }
+                let before = s.clone()
+                if inside == 0 { cell(mut s, ui.engine.EV_DOWN, 1, 1) } else { pull(mut s) }
+                point(mut s, ui.engine.EV_MOVE, 500.0, 300.0, 2000)
+                point(mut s, ui.engine.EV_MOVE, 990.0, 300.0, 3000)
+                let now: u64 = 900000000
+                edge_tick(mut s, now)
+                assert s.first == 2
+                if back {
+                    now = frames(mut s, now, 80)
+                    point(mut s, ui.engine.EV_MOVE, 500.0, 300.0, now)
+                    point(mut s, ui.engine.EV_MOVE, 10.0, 300.0, now)
+                    now += 401000000
+                    edge_tick(mut s, now)
+                    assert s.first == 0
+                }
+                let slid = false
+                for _ in 0..30u64 {
+                    now += 16000000
+                    step_flow(mut s, now, false)
+                    if s.flow.drawn > 0.3 || s.flow.drawn < -0.3 { slid = true }
+                    for side in 0..6u64 {
+                        // The far ones lie where a sliding tile would be past the window.
+                        let x: f32 = if side == 0 { -1.0 } else if side == 1 { 1000.0 } else if side == 2 { -300.0 } else if side == 3 { 1300.0 } else { 500.0 }
+                        let y: f32 = if side == 4 { -1.0 } else if side == 5 { 600.0 } else { 200.0 }
+                        let t = s.clone()
+                        point(mut t, ui.engine.EV_MOVE, x, y, now + 1)
+                        assert !t.drag.center && !t.drag.armed && t.drag.target == t.hits.len()
+                        point(mut t, ui.engine.EV_UP, x, y, now + 300000000)
+                        assert !t.save && !t.editing_order && !t.drag.pressed && t.folder == before.folder && t.hits.len() == before.hits.len()
+                        assert same_keys(t.order, before.order) && t.groups.len() == 2
+                        assert same_keys(t.groups[0].members, before.groups[0].members) && same_keys(t.groups[1].members, before.groups[1].members)
+                    }
+                }
+                assert slid && intact(s)
+            }
+        }
+    }
+}

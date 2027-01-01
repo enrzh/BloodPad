@@ -177,6 +177,8 @@ priv fn can_drag(s: Launcher) -> bool {
 // Use the painted row padding and gaps for clicks. During a drag, the entire
 // cell is a target, including trailing empty cells on a sparse last page.
 priv fn grid_slot(s: Launcher, w: f32, h: f32, x: f32, y: f32, dropping: bool) -> u64 {
+    // While a page slides, its tiles reach past the window. Nothing out there is a target.
+    if x < 0.0 || x >= w || y < 0.0 || y >= h { return s.hits.len() }
     let g = desktop_layout(s, w, h)
     let dx = x - (w - g.span) * 0.5 - s.flow.drawn * page_width(s, w)
     let dy = y - g.margin - g.band
