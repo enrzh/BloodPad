@@ -73,7 +73,8 @@ pub fn activate_tile(mut s: Launcher) {
 pub fn remember_order(mut s: Launcher) {
     s.before_order = s.order.clone()
     s.before_groups = s.groups.clone()
-    s.before_folder = s.folder.clone()
+    // A failed save leads back into the folder the app was pulled out of.
+    s.before_folder = if s.drag.from.len > 0 { s.drag.from.clone() } else { s.folder.clone() }
     s.before_selected = if s.drag.pressed { s.drag.selection } else { s.selected }
     s.before_first = s.first
     s.editing_order = true
@@ -108,16 +109,7 @@ pub fn group_drop(mut s: Launcher) {
 // that folder. Every key keeps exactly one place, and no folder keeps a single app.
 priv fn put_together(mut s: Launcher, source: str, target: str) -> str {
     reveal(mut s.order, source)
-    for i in 0..s.groups.len() {
-        if !contains_key(s.groups[i].members, source) { continue }
-        reveal(mut s.groups[i].members, source)
-        if s.groups[i].members.len() == 1 {
-            let rest = s.groups[i].members[0].clone()
-            for j in 0..s.order.len() { if s.order[j] == s.groups[i].key { s.order[j] = rest.clone() } }
-            let _ = s.groups.try_remove(i)
-        }
-        break
-    }
+    take_member(mut s, source)
     let key = target.clone()
     if target.starts_with("folder:") {
         for i in 0..s.groups.len() {
@@ -199,28 +191,40 @@ pub fn move_selected(mut s: Launcher, target: str) {
     if !target.starts_with("folder:") { select_key(mut s, key) }
 }
 
+/// Takes an app out of its folder. A single app left behind takes the folder's place.
+pub fn take_member(mut s: Launcher, source: str) {
+    for i in 0..s.groups.len() {
+        if !contains_key(s.groups[i].members, source) { continue }
+        reveal(mut s.groups[i].members, source)
+        if s.groups[i].members.len() == 1 {
+            let rest = s.groups[i].members[0].clone()
+            for j in 0..s.order.len() { if s.order[j] == s.groups[i].key { s.order[j] = rest.clone() } }
+            let _ = s.groups.try_remove(i)
+        }
+        return
+    }
+}
+
+/// A pulled out app goes back into its own folder. Nothing changed, so nothing is saved.
+pub fn keep_member(mut s: Launcher) {
+    let key = s.drag.from.clone()
+    s.drag = GridDrag {}
+    refilter(mut s)
+    select_key(mut s, key)
+}
+
+/// A pulled out app lands next to the folder it came from.
 pub fn extract_member(mut s: Launcher) {
     let source = s.hits[s.drag.source].key.clone()
     remember_order(mut s)
-    let replacement = s.folder.clone()
-    for i in 0..s.groups.len() {
-        if s.groups[i].key != s.folder { continue }
-        reveal(mut s.groups[i].members, source)
-        if s.groups[i].members.len() == 1 {
-            replacement = s.groups[i].members[0].clone()
-            let _ = s.groups.try_remove(i)
-        }
-        break
-    }
     let keys = std.Vec.new<str>()
     for key in s.order {
-        if key == s.folder {
-            keys.push(replacement.clone())
-            keys.push(source.clone())
-        } else { keys.push(key.clone()) }
+        keys.push(key.clone())
+        if key == s.drag.from { keys.push(source.clone()) }
     }
     s.order = move keys
+    take_member(mut s, source)
     s.drag = GridDrag {}
-    leave_folder(mut s)
+    refilter(mut s)
     select_key(mut s, source)
 }
