@@ -40,7 +40,7 @@ pub fn icon_label(style: u32) -> str {
     else if style == 2 { "Solid Rot" } else { "Solid Bunt" }
 }
 
-priv struct Inks { title: ui.StyleId, section: ui.StyleId, body: ui.StyleId, detail: ui.StyleId, centre: ui.StyleId }
+priv struct Inks { title: ui.StyleId, section: ui.StyleId, body: ui.StyleId, detail: ui.StyleId, centre: ui.StyleId, count: ui.StyleId }
 
 priv fn white(alpha: f32) -> ui.Color { ui.Color.srgb(255, 255, 255, alpha) }
 
@@ -157,6 +157,68 @@ priv fn title_choices(s: Launcher, mut v: ui.View<Action>, width: f32) {
     }
 }
 
+// Presets, and below them the numbers of an own size. A narrow form gives each of the three its own row.
+priv fn grid_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: Inks) {
+    let beside = g.body >= 400.0
+    v.row("grid-size", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
+        labels(mut v, say(s, "Rastergröße"), "", inks)
+        if beside { grid_choices(s, mut v, 56.0, 68.0) }
+    }
+    if !beside {
+        v.row("sizes", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, justify: .Center }) { mut v =>
+            grid_choices(s, mut v, smaller(56.0, (g.body - 16.0 - 60.0) / 4.0), 56.0)
+        }
+    }
+    if !s.grid_custom { return }
+    if beside {
+        v.row("own", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, justify: .End, gap: 24.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
+            grid_stepper(s, mut v, true, 168.0, inks)
+            grid_stepper(s, mut v, false, 168.0, inks)
+        }
+    } else {
+        for i in 0..2u64 {
+            v.row_ix(i, ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(12.0, 0.0)) { mut v =>
+                grid_stepper(s, mut v, i == 0, g.body - 24.0, inks)
+            }
+        }
+    }
+}
+
+priv fn grid_choices(s: Launcher, mut v: ui.View<Action>, width: f32, last: f32) {
+    let well = v.style(ui.Style { radius: 7.0, bg: .Some(ui.Color.srgb(62, 62, 66, 1.0)) })
+    v.row("presets", ui.Box { w: .Fixed(width * 4.0 + last + 4.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: well }) { mut v =>
+        for (c, r) in GRID_PRESETS {
+            let name = std.text.concat(std.text.concat(count_text(c), if width < 50.0 { "×" } else { " × " }), count_text(r))
+            segment(mut v, grid_text(c, r), name, !s.grid_custom && s.grid_columns == c && s.grid_rows == r, width, .GridSize { columns: c, rows: r })
+        }
+        segment(mut v, "custom", say(s, "Eigene"), s.grid_custom, last, .GridCustom)
+    }
+}
+
+priv fn grid_stepper(s: Launcher, mut v: ui.View<Action>, across: bool, width: f32, inks: Inks) {
+    let n = if across { s.grid_columns } else { s.grid_rows }
+    let (low, high) = if across { GRID_COLUMNS } else { GRID_ROWS }
+    let name = say(s, if across { "Spalten" } else { "Zeilen" })
+    v.row(if across { "columns" } else { "rows" }, ui.Box { w: .Fixed(width), h: .Fixed(24.0), align: .Center, gap: 4.0 }) { mut v =>
+        v.text_box("name", name, .Fill, .Fixed(18.0), inks.body)
+        for i in 0..2u64 {
+            let more = i == 1
+            if more { v.text_box("count", count_text(n), .Fixed(28.0), .Fixed(18.0), inks.count) }
+            let free = if more { n < high } else { n > low }
+            let next = if !free { n } else if more { n + 1 } else { n - 1 }
+            let bg = v.style(ui.Style { radius: 6.0, opacity: if free { 1.0 } else { 0.4 }, bg: .Some(ui.Color.srgb(92, 92, 96, 1.0)),
+                pressed_bg: .Some(ui.Color.srgb(128, 128, 132, 1.0)) })
+            v.row_ix(i, ui.Box { w: .Fixed(28.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: bg }) { mut v =>
+                v.text_box("sign", if more { "+" } else { "−" }, .Fixed(28.0), .Fixed(18.0), inks.count)
+            }
+            if free {
+                v.on_click(if across { .GridColumns { count: next } } else { .GridRows { count: next } })
+                v.describe_click_label(std.text.concat(say(s, if more { "Mehr " } else { "Weniger " }), name))
+            }
+        }
+    }
+}
+
 pub fn space_text(problem: SpaceProblem) -> str {
     match problem {
         .None => ""
@@ -225,6 +287,8 @@ priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.S
         v.col("icon-group", ui.Box { style: group }) { mut v => icon_choices(s, mut v, g, inks) }
         note(mut v, "icon-note", say(s, "Gilt im Dock und im Programmumschalter, solange BloodPad läuft."), inks)
         v.col("grid-group", ui.Box { style: group }) { mut v =>
+            grid_row(s, mut v, g, inks)
+            divider(mut v, "after-size")
             title_row(s, mut v, g, inks)
             divider(mut v, "after-titles")
             switch_row(s, mut v, "refresh", say(s, "Aktualisieren-Taste anzeigen"), "", s.refresh_button, .ToggleRefresh, inks)
@@ -297,7 +361,8 @@ pub fn settings_view(s: Launcher, mut v: ui.View<Action>) {
         section: v.style(ui.Style { font: ui.Font { size_pt: 13.0, face: ui.FACE_SEMIBOLD }, color: .Some(strong) }),
         body: v.style(ui.Style { font: ui.Font { size_pt: 13.0 }, color: .Some(strong) }),
         detail: v.style(ui.Style { font: ui.Font { size_pt: 11.0 }, color: .Some(white(0.62)) }),
-        centre: v.style(ui.Style { font: ui.Font { size_pt: 11.0, align: .Center }, color: .Some(strong) })
+        centre: v.style(ui.Style { font: ui.Font { size_pt: 11.0, align: .Center }, color: .Some(strong) }),
+        count: v.style(ui.Style { font: ui.Font { size_pt: 13.0, align: .Center }, color: .Some(strong) })
     }
     let panel = v.style(ui.Style { radius: 14.0, squircle: true, clip_children: true, border_w: 1.0,
         border: .Some(white(0.16)), bg: .Some(system_color(s, 0, ui.Color.srgb(30, 30, 32, 1.0))),

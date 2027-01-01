@@ -44,7 +44,7 @@ priv fn cell_id(s: Launcher, k: u64) -> ui.Id {
     ui.Id.index(ui.Id.index(page, k), k)
 }
 
-test "the frame keeps the same distance to picture and title on all four sides, in every mode" {
+test "the frame keeps its distance to picture and title on all four sides, in every mode" {
     for (w, h) in SIZES {
         for mode in MODES {
             for inside in [false, true] {
@@ -64,18 +64,18 @@ test "the frame keeps the same distance to picture and title on all four sides, 
                     let left = art.x + margin
                     let right = art.x + art.w - margin
                     let bottom = art.y + art.h - margin
-                    assert same(art.y + margin - f.y, FRAME_PAD) && same(art.w, g.icon) && same(art.h, g.icon)
+                    assert same(art.y + margin - f.y, g.pad) && same(art.w, g.icon) && same(art.h, g.icon)
+                    assert g.pad >= FRAME_PAD - 0.01 && left - f.x >= g.pad - 0.01
                     assert same(left - f.x, f.x + f.w - right)
                     if scene.rect_of(id.child("name")) is .Some(name) {
                         assert mode.0
-                        let lines = wrap_title(s.hits[k].name, g.label, g.titles).len()
-                        assert name.y >= bottom && same(name.y + TITLE_LINE * lines.to_f32() + 1.0, name.y + name.h)
-                        assert same(left, name.x) || name.x < left
-                        left = smaller(left, name.x)
-                        right = std.num.max(right, name.x + name.w)
+                        // Every tile keeps the same lines free, whatever its own title needs.
+                        assert name.y >= bottom && same(name.y + TITLE_LINE * g.titles.to_f32() + 1.0, name.y + name.h)
+                        assert wrap_title(s.hits[k].name, g.label, g.titles).len() <= g.titles.to_u64()
+                        assert same(name.x - f.x, TITLE_INSET) && same(f.x + f.w - name.x - name.w, TITLE_INSET)
                         bottom = name.y + name.h
-                    } else { assert !mode.0 && same(f.w, f.h) }
-                    assert same(left - f.x, FRAME_PAD) && same(f.x + f.w - right, FRAME_PAD) && same(f.y + f.h - bottom, FRAME_PAD)
+                    } else { assert !mode.0 && same(f.w, f.h) && same(left - f.x, g.pad) }
+                    assert same(f.y + f.h - bottom, g.pad)
                     // The frame stays inside the cell that takes the click.
                     let .Some(cell) = scene.rect_of(cell_id(s, k)) else { assert false; return }
                     assert f.x >= cell.x - 0.01 && f.y >= cell.y - 0.01
@@ -339,4 +339,125 @@ test "the settings offer the lines only while titles are shown, at every width" 
             }
         }
     }
+}
+
+// Presets, and the corners of what can be set by hand.
+const GRIDS: [(u64, u64); 9] = [(6, 4), (7, 5), (8, 5), (9, 6), (4, 3), (12, 8), (12, 3), (4, 8), (10, 7)]
+
+priv fn sized(w: f32, h: f32, mode: (bool, u32), inside: bool, size: (u64, u64)) -> Launcher {
+    let s = tiles(w, h, mode, inside)
+    choose_grid(mut s, size.0, size.1, !grid_preset(size.0, size.1))
+    s.dirty = false
+    rest_flow(mut s)
+    s
+}
+
+priv fn drawn_radius(scene: ui.Scene<Action>, id: ui.Id) -> f32 {
+    let node = scene.slab.v.decl.find(id)
+    assert node is .Some(_)
+    let style = scene.slab.shown.style[(node ?? 0u32).to_u64()]
+    assert style.squircle
+    style.radius
+}
+
+// How far the outline of a shape is from the corner of its box, along the diagonal, as the renderer of `ui` draws it.
+priv fn cut(radius: f32, side: f32) -> f32 {
+    let t = ui.clamp01((radius / (side * 0.5) - 0.55) / 0.4)
+    let p = 2.7 - 0.7 * t * t * (3.0 - 2.0 * t)
+    radius * (1.41421356 - std.f32.pow(2.0f32, 0.5 - 1.0 / p))
+}
+
+test "the corners of frame, picture, folder and tray are concentric in every mode and grid size" {
+    for (w, h) in [(1280.0f32, 800.0f32), (1440.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+        for size in GRIDS {
+            for mode in MODES {
+                for inside in [false, true] {
+                    let s = sized(w, h, mode, inside, size)
+                    assert s.columns == size.0 && s.lines == size.1
+                    let g = desktop_layout(s, w, h)
+                    let scene = ui.Scene.open<Action>(8192, w, h)
+                    defer scene.close()
+                    scene.prefer(.Instant)
+                    let shell = ui.FakeShell {}
+                    let _ = scene.step(s, mut shell, ui.OutlineText {})
+                    let id = cell_id(s, 0).child("frame")
+                    let .Some(f) = scene.rect_of(id) else { assert false; return }
+                    let .Some(art) = scene.rect_of(id.child("art")) else { assert false; return }
+                    let padding = art.y + (art.h - g.body) * 0.5 - f.y
+                    let outer = drawn_radius(scene, id)
+                    // The picture's own corner as macOS draws it. The folder and the placeholder use the same.
+                    let slot = id.child("art").child("slot")
+                    let inner = drawn_radius(scene, if inside { slot.child("missing") } else { slot.child("folder") })
+                    assert same(inner, g.body * ICON_CORNER) && same(outer, inner + padding)
+                    assert outer <= smaller(f.w, f.h) * 0.5
+                    // Off the picture the band is as wide across the corner as above it, and as at the sides where the cell allows it.
+                    let middle = padding * 1.41421356 + cut(inner, g.body) - cut(outer, smaller(f.w, f.h))
+                    if !mode.0 { assert same(f.w - g.body, 2.0 * padding) }
+                    if same(f.w - g.body, 2.0 * padding) { assert middle > padding * 0.85 && middle < padding * 1.12 }
+                    if inside {
+                        let tray = drawn_radius(scene, ui.key("pad").child("sheet").child("tray"))
+                        assert same(tray, outer + TRAY_PAD + 2.0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "at 1920 by 1080 the default grid has one band around the picture, above and at the sides" {
+    for mode in [(false, 1u32), (true, 1u32), (true, 2u32)] {
+        let g = desktop_layout(tiles(1920.0, 1080.0, mode, false), 1920.0, 1080.0)
+        assert g.icon == 128.0 && (mode.1 == 2 || same((g.wide - g.body) * 0.5, g.pad))
+        assert same(g.corner, 128.0 * BODY * ICON_CORNER + g.pad)
+    }
+}
+
+test "the small pictures on a folder keep one distance to its rim, across the corner too" {
+    // Everything as a part of the folder.
+    let inset = (1.0 - 2.0 * MINI / BODY) * 0.5 + MINI * (1.0 - BODY) * 0.5 / BODY
+    let corner = inset * 1.41421356 + cut(MINI * ICON_CORNER, MINI) - cut(ICON_CORNER, 1.0)
+    assert corner > inset * 0.9 && corner < inset * 1.1
+    // And less to each other than to the rim.
+    assert MINI * (1.0 - BODY) / BODY < inset
+}
+
+test "every tile has the same frame, for a short name as for a long one" {
+    for (w, h) in SIZES {
+        for size in GRIDS {
+            for mode in MODES {
+                for inside in [false, true] {
+                    let s = sized(w, h, mode, inside, size)
+                    for i in 0..s.hits.len() { s.hits[i].name = if i % 3 == 0 { "TV" } else if i % 3 == 1 { "Systemeinstellungen" } else { LONG } }
+                    let g = desktop_layout(s, w, h)
+                    let scene = ui.Scene.open<Action>(8192, w, h)
+                    defer scene.close()
+                    scene.prefer(.Instant)
+                    let shell = ui.FakeShell {}
+                    let _ = scene.step(s, mut shell, ui.OutlineText {})
+                    for k in 0..std.num.min(s.hits.len(), s.columns * s.lines) {
+                        let .Some(f) = scene.rect_of(cell_id(s, k).child("frame")) else { assert false; return }
+                        let .Some(cell) = scene.rect_of(cell_id(s, k)) else { assert false; return }
+                        assert same(f.w, g.wide) && same(f.h, g.high)
+                        // At the same place of each cell, and inside of it.
+                        assert same(f.x - cell.x, (cell.w - f.w) * 0.5) && same(f.y - cell.y, g.top - 2.0)
+                        assert f.w <= cell.w + 0.01 && f.y - cell.y + f.h <= cell.h + 0.01 && f.y >= cell.y - 0.01
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "a name changes the frame only if whole titles are shown" {
+    for mode in MODES {
+        let s = tiles(1440.0, 900.0, mode, false)
+        let before = desktop_layout(s, 1440.0, 900.0)
+        for i in 0..s.apps.len() { s.apps[i].name = "TV" }
+        s.groups[0].title = "TV"
+        let after = desktop_layout(s, 1440.0, 900.0)
+        assert after.wide == before.wide
+        if !mode.0 || mode.1 != ALL_LINES { assert after.high == before.high && after.corner == before.corner && after.icon == before.icon }
+    }
+    // The longest common German name needs no second line in the default grid of a full HD screen.
+    assert title_width("Systemeinstellungen") <= desktop_layout(tiles(1920.0, 1080.0, (true, 1), false), 1920.0, 1080.0).label
 }

@@ -18,57 +18,75 @@ pub struct DesktopLayout {
     // Titles: the lines every tile keeps free and the widest one.
     titles: u32
     label: f32
-    // From the top of a cell to the selection frame, which starts at the same height in every tile.
+    // From the top of a cell to the selection frame, which is the same in every tile.
     top: f32
+    // The selection frame: its size, its distance to the picture and to the last line, and its corners.
+    wide: f32
+    high: f32
+    pad: f32
+    corner: f32
 }
 
-/// Between the selection frame and what it holds, the same on all four sides. Just more than the transparent
-/// margin of the largest picture, 128 points.
+/// The selection frame keeps at least this distance to the picture, less only in rows below 134 points. Just more
+/// than the transparent margin of the largest picture, 128 points.
 pub const FRAME_PAD: f32 = 12.25
+/// Free room in a cell goes to the frame up to this distance. Then a picture of 128 points has the same distance
+/// on all sides of a frame that is as wide as FRAME_WIDE.
+pub const FRAME_PAD_MOST: f32 = 23.0
+/// Between the sides of the frame and the longest title, which has to clear the round corners at the bottom.
+pub const TITLE_INSET: f32 = 8.0
+/// A frame with titles is this wide if its cell is. "Systemeinstellungen" fits into one line.
+pub const FRAME_WIDE: f32 = ICON_MOST * BODY + 2.0 * FRAME_PAD_MOST
 /// An open folder keeps this much free above its first and below its last row of cells.
 pub const TRAY_PAD: f32 = 14.0
 /// App pictures carry a transparent margin. This part of their size is the visible shape.
 pub const BODY: f32 = 0.81
-/// The small pictures on a folder, as a part of its size.
-pub const MINI: f32 = 0.35
+/// The corner radius of the pictures of macOS, as a part of their visible shape. Measured on the system's own apps.
+pub const ICON_CORNER: f32 = 0.3225
+/// The small pictures on a folder, as a part of its size. Their distance to the rim of the folder is then the
+/// same at the sides and across the corner.
+pub const MINI: f32 = 0.30
 /// No moving tile is seen closer than this to the sides of an open folder.
 pub const RIM_GAP: f32 = 6.0
-const FRAME_RADIUS: f32 = 24.0
-// Concentric with a frame in the corner.
-const TRAY_RADIUS: f32 = 40.0
+const ICON_MOST: f32 = 128.0
 const TITLE_GAP: f32 = 1.0
 // Cells reach this much past the area that takes clicks, at the sides and at the top and bottom.
 const CELL_SIDE: f32 = 4.0
 const CELL_RIM: f32 = 2.0
 
+/// Corners of a shape `gap` outside of one with the corners `inner`: both have the same centre.
+pub fn concentric(inner: f32, gap: f32, w: f32, h: f32) -> f32 { smaller(inner + gap, smaller(w, h) * 0.5) }
+
+/// Only the size of the cells and the title setting decide, never a single title.
 pub fn desktop_layout(s: Launcher, w: f32, h: f32) -> DesktopLayout {
     let pitch = smaller(220.0, w * 0.84 / s.columns.to_f32())
     let band: f32 = 64.0
     let row = smaller(184.0, (h - 2.0 * band) / s.lines.to_f32())
-    let label = pitch - 2.0 * CELL_SIDE - 2.0 * FRAME_PAD
+    let rim = (1.0 - BODY) * 0.5
+    // The frame stays inside the area that takes the click.
+    let widest = smaller(pitch - 2.0 * CELL_SIDE, FRAME_WIDE)
+    let highest = row - 2.0 * CELL_RIM
+    let label = widest - 2.0 * TITLE_INSET
+    let least = smaller(FRAME_PAD, row * 0.0915)
     // Whole titles may take what a picture of 32 points leaves. Only a title beyond that is cut.
-    let room = row - 2.0 * CELL_RIM - 2.0 * FRAME_PAD
-    let fit = std.num.max(1u32, ((room - TITLE_GAP - 32.0 * (1.0 + BODY) * 0.5) / TITLE_LINE).to_u32())
+    let room = highest - 2.0 * least
+    let fit = std.num.max(1u32, (ui.nonneg_f32(room - TITLE_GAP - 32.0 * (BODY + rim)) / TITLE_LINE).to_u32())
     let titles = std.num.min(fit, title_rows(s, label))
     // Without a title the visible shape is centred, otherwise the title follows below the whole picture.
-    let high = if titles == 0 { room / BODY } else { (room - TITLE_GAP - titles.to_f32() * TITLE_LINE) / ((1.0 + BODY) * 0.5) }
-    let icon = smaller(128.0, smaller(pitch - 14.0, high))
-    let margin = icon * (1.0 - BODY) * 0.5
-    let tall = icon * BODY + 2.0 * FRAME_PAD + (if titles == 0 { 0.0 } else { margin + TITLE_GAP + titles.to_f32() * TITLE_LINE })
+    let high = if titles == 0 { room / BODY } else { (room - TITLE_GAP - titles.to_f32() * TITLE_LINE) / (BODY + rim) }
+    let side = smaller(pitch - 14.0, (widest - 2.0 * least) / BODY)
+    let icon = smaller(smaller(ICON_MOST, least / rim), smaller(side, high))
+    let body = icon * BODY
+    let below = if titles == 0 { 0.0 } else { icon * rim + TITLE_GAP + titles.to_f32() * TITLE_LINE }
+    let pad = std.num.max(least, smaller(FRAME_PAD_MOST, smaller(widest - body, highest - body - below) * 0.5))
+    let wide = if titles == 0 { body + 2.0 * pad } else { widest }
+    let tall = body + below + 2.0 * pad
     let search = smaller(w - 200.0, if w < 640.0 { 220.0 } else { w * 0.35 })
     DesktopLayout { pitch: pitch, row: row, icon: icon, span: pitch * s.columns.to_f32(),
         band: band, margin: (h - row * s.lines.to_f32()) * 0.5 - band, field_height: 36.0,
-        search: search, wing: (w - search) * 0.5, body: icon * BODY, lift: (tall - icon) * 0.5 - FRAME_PAD + margin,
-        titles: titles, label: label, top: (row - tall) * 0.5 }
-}
-
-/// Size of the selection frame of a tile with this title, all of whose lines are `lines`. It follows what the tile shows.
-pub fn frame_size(g: DesktopLayout, lines: [str]) -> (f32, f32) {
-    let wide = g.body
-    for line in lines { wide = std.num.max(wide, smaller(g.label, title_width(line))) }
-    let n = lines.len().to_f32()
-    let below = if lines.len() == 0 { 0.0 } else { (g.icon - g.body) * 0.5 + TITLE_GAP + n * TITLE_LINE }
-    (wide + 2.0 * FRAME_PAD, g.body + below + 2.0 * FRAME_PAD)
+        search: search, wing: (w - search) * 0.5, body: body, lift: below * 0.5,
+        titles: titles, label: label, top: (row - tall) * 0.5,
+        wide: wide, high: tall, pad: pad, corner: concentric(body * ICON_CORNER, pad, wide, tall) }
 }
 
 pub fn symbol(s: Launcher, mut v: ui.View<Action>, index: u64, size: f32) {
@@ -84,7 +102,7 @@ pub fn symbol(s: Launcher, mut v: ui.View<Action>, index: u64, size: f32) {
 pub fn missing_app(s: Launcher, mut v: ui.View<Action>, size: f32) {
     // System icons carry a transparent margin. Match their visible shape.
     let body = size * BODY
-    let base = v.style(ui.Style { radius: body * 0.23, squircle: true, bg: .Some(ui.Color.srgb(142, 153, 175, 0.58)) })
+    let base = v.style(ui.Style { radius: body * ICON_CORNER, squircle: true, bg: .Some(ui.Color.srgb(142, 153, 175, 0.58)) })
     v.col("slot", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v =>
         v.col("missing", ui.Box { w: .Fixed(body), h: .Fixed(body), align: .Center, justify: .Center, style: base }) { mut v =>
             symbol(s, mut v, 5, body * 0.66)
@@ -118,7 +136,7 @@ priv fn tile_image(s: Launcher, mut v: ui.View<Action>, row: App, size: f32) {
     }
     // As large as the visible shape of an app next to it.
     let body = size * BODY
-    let glass = v.style(ui.Style { radius: body * 0.23, squircle: true, bg: .Some(folder_plate(1.0)), border_w: 1.0, border: .Some(folder_rim()) })
+    let glass = v.style(ui.Style { radius: body * ICON_CORNER, squircle: true, bg: .Some(folder_plate(1.0)), border_w: 1.0, border: .Some(folder_rim()) })
     let small = size * MINI
     v.col("slot", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v =>
         v.col("folder", ui.Box { w: .Fixed(body), h: .Fixed(body), style: glass, align: .Center, justify: .Center }) { mut v =>
@@ -158,35 +176,35 @@ priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, item: u64, page: She
     let active = page.live && !s.drag.active && selection_shown(s) && item == s.selected
     let size = ease(grow)
     let lines = if g.titles == 0 { std.Vec.new<str>() } else { wrap_title(row.name, g.label, g.titles) }
-    let (wide, high) = frame_size(g, lines)
+    let wide = g.wide
     // `x` is where the cell starts on the sheet. The frame is centred in it.
     let inset = (g.pitch - 2.0 * CELL_SIDE - wide) * 0.5
     // Half a point less than the resting distance, so that rounding never dims a resting tile.
     let light = if page.rim { rim_light(x + inset, wide, page.wide, (page.wide - g.span) * 0.5 + CELL_SIDE - 0.5) } else { 1.0 }
     // No clipping here: it would cut the continuous corners to plain arcs.
     let surface = v.style(ui.Style {
-        radius: FRAME_RADIUS, squircle: true, border_w: if glow > 0.0 { 2.0 } else if active { 1.0 } else { 0.0 },
+        radius: g.corner, squircle: true, border_w: if glow > 0.0 { 2.0 } else if active { 1.0 } else { 0.0 },
         border: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.95 * glow } else { 0.22 })),
         bg: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.38 * glow } else if active { 0.12 } else { 0.0 })),
         hover_bg: if page.live { .Some(ui.Color.srgb(255, 255, 255, if active { 0.15 } else { 0.07 })) } else { .None },
         inherit_hover: true, scale: 0.7 + 0.3 * size, opacity: size * light
     })
     let above = ui.Insets { left: 0.0, right: 0.0, top: ui.nonneg_f32(g.top - CELL_RIM), bottom: 0.0, specified: true }
-    let inner = ui.Insets { left: 0.0, right: 0.0, top: ui.nonneg_f32(FRAME_PAD - (g.icon - g.body) * 0.5), bottom: 0.0, specified: true }
-    // The whole cell takes the click, the frame inside follows the picture and its title.
+    let inner = ui.Insets { left: 0.0, right: 0.0, top: ui.nonneg_f32(g.pad - (g.icon - g.body) * 0.5), bottom: 0.0, specified: true }
+    // The whole cell takes the click, the frame inside is the same for every title.
     v.col_ix(item, ui.Box { w: .Fixed(g.pitch - 2.0 * CELL_SIDE), h: .Fixed(g.row - 2.0 * CELL_RIM), align: .Center, pad: above }) { mut v =>
-        v.col("frame", ui.Box { w: .Fixed(wide), h: .Fixed(high), align: .Center, pad: inner, style: surface }) { mut v =>
+        v.col("frame", ui.Box { w: .Fixed(wide), h: .Fixed(g.high), align: .Center, pad: inner, style: surface }) { mut v =>
             if !page.live || !s.drag.active || item != s.drag.source {
                 // macOS dims an icon while the button is down.
                 let held = page.live && s.drag.pressed && !s.drag.active && item == s.drag.source
                 // The tile that takes the dragged app comes forward on a folder plate.
                 let press = v.style(ui.Style { opacity: if held { 0.55 } else { 1.0 }, scale: 1.0 + 0.08 * glow,
-                    radius: g.icon * 0.22, squircle: true, bg: .Some(folder_plate(glow)) })
+                    radius: concentric(g.body * ICON_CORNER, (g.icon - g.body) * 0.5, g.icon, g.icon), squircle: true, bg: .Some(folder_plate(glow)) })
                 v.col("art", ui.Box { w: .Fixed(g.icon), h: .Fixed(g.icon), style: press }) { mut v =>
                     tile_image(s, mut v, row, g.icon)
                 }
                 if lines.len() > 0 {
-                    v.col("name", ui.Box { w: .Fixed(wide - 2.0 * FRAME_PAD), h: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: TITLE_GAP, bottom: 0.0, specified: true } }) { mut v =>
+                    v.col("name", ui.Box { w: .Fixed(g.label), h: .Fixed(TITLE_GAP + g.titles.to_f32() * TITLE_LINE), pad: ui.Insets { left: 0.0, right: 0.0, top: TITLE_GAP, bottom: 0.0, specified: true } }) { mut v =>
                         for i in 0..lines.len() {
                             v.row_ix(i, ui.Box { h: .Fixed(TITLE_LINE) }) { mut v => v.text_box("line", lines[i], .Fill, .Fixed(TITLE_LINE), label) }
                         }
@@ -211,7 +229,7 @@ pub fn lifted_icon(s: Launcher, mut v: ui.View<Action>) {
     let y = smaller(h - side, s.drag.y - side * 0.6)
     let inset = ui.Insets { left: if x > 0.0 { x } else { 0.0 }, top: if y > 0.0 { y } else { 0.0 },
         right: 0.0, bottom: 0.0, specified: true }
-    let glass = v.style(ui.Style { radius: side * 0.23, squircle: true, bg: .Some(ui.Color.srgb(24, 31, 57, 0.76)),
+    let glass = v.style(ui.Style { radius: concentric(size * BODY * ICON_CORNER, (side - size * BODY) * 0.5, side, side), squircle: true, bg: .Some(ui.Color.srgb(24, 31, 57, 0.76)),
         border_w: 1.5, border: .Some(ui.Color.srgb(255, 255, 255, 0.65)) })
     // Over a folder the icon shrinks and lets the destination show.
     let glow = drop_glow(s)
@@ -414,10 +432,12 @@ pub fn folder_sheet(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId, near:
                 round_tool(s, mut v, "close", 3, say(s, "Ordner schließen"), .Close)
             } else { v.text("title", if open { folder_title(s) } else { s.flow.title }, hint) }
         }
-        let tray = v.style(ui.Style { radius: TRAY_RADIUS, squircle: true, border_w: 1.0, border: .Some(folder_rim()), bg: .Some(folder_tray()), clip_children: true })
+        let high = g.row * s.lines.to_f32() + 2.0 * TRAY_PAD
+        // Concentric with the frame of a tile that fills its cell in the corner.
+        let tray = v.style(ui.Style { radius: concentric(g.corner, TRAY_PAD + CELL_RIM, v.width() * 0.88, high), squircle: true, border_w: 1.0, border: .Some(folder_rim()), bg: .Some(folder_tray()), clip_children: true })
         let wide = v.width() * 0.88
         let page = Sheet { wide: wide, first: if open { s.first } else { s.flow.sheet_first }, pan: if open { s.flow.pan } else { 0.0 }, live: open, rim: true }
-        v.col("tray", ui.Box { w: .Fixed(wide), h: .Fixed(g.row * s.lines.to_f32() + 2.0 * TRAY_PAD), align: .Center, justify: .Center, style: tray }) { mut v =>
+        v.col("tray", ui.Box { w: .Fixed(wide), h: .Fixed(high), align: .Center, justify: .Center, style: tray }) { mut v =>
             if open { draw_grid(s, mut v, s.hits, page, g) } else { draw_grid(s, mut v, s.flow.sheet, page, g) }
         }
         if open { v.on_click(.Panel) }

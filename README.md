@@ -74,6 +74,7 @@ open .blood/build/BloodPad.app
 | Check for a new version | Choose **BloodPad → Check for Updates…** in the menu bar, or Settings → About & Updates |
 | Open BloodPad with ⌘Space | Settings → General → Replace Spotlight (⌘Space). Press it again to close |
 | Hide the gear | Settings → Appearance → Hide Settings button |
+| Change the grid size | Settings → Appearance → Grid size: 6 × 4, 7 × 5 (default), 8 × 5, 9 × 6, or Custom with 4–12 columns and 3–8 rows. Windows smaller than 1078 × 790 points may show fewer |
 | Hide app titles or give them more lines | Settings → Appearance → Show app titles, with 1 line, 2 lines or All lines |
 | Go back one step | Press Escape |
 | Quit | Settings → General → Quit |
@@ -139,6 +140,7 @@ Settings are written atomically to `~/Library/Application Support/BloodPad/setti
 - `BloodPad1` is the basic format, `BloodPad2` adds the app order and `BloodPad3` adds folders. All three remain readable, but older versions of BloodPad may not read newer formats.
 - A hidden settings button is stored as the extension record `settings-button`, `v1`, `hidden`. Without it the button is shown.
 - Hidden titles are stored as `titles`, `v1`, `hidden`, and their lines as `title-lines`, `v1`, `2` or `all`. Without these records titles are shown in one line.
+- A grid size other than 7 × 5 is stored as `grid-size`, `v1`, `9x6`, or `custom 10x7` if it was set by hand. Sizes the settings don't offer are kept in the file, and the grid stays at 7 × 5.
 - ⌘Space is stored as `command-space`, `v1`, `on`. While BloodPad owes Spotlight its shortcut, there is also `spotlight-shortcut`, `v1`, `restore`.
 - Missing apps and unknown extension records are preserved.
 - If the file is damaged or has an unknown version, BloodPad shows a warning and does not overwrite it. Back it up before repairing it by hand.

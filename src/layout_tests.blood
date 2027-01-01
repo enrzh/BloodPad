@@ -157,3 +157,26 @@ test "context menu choices open, hide or dismiss" {
     context_choice(mut s, 1)
     assert !s.request
 }
+
+// The row with the grid size made the category longer: a warning or the steppers of an own size let it scroll.
+test "full size appearance settings with the grid size end inside the panel" {
+    let scene = ui.Scene.open<Action>(2048, 1440.0, 900.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let s = launcher()
+    s.loading = false
+    switch_page(mut s, 5)
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    let panel = ui.key("pad").child("overlay").child("settings")
+    let form = panel.child("body").child(page_title(5))
+    let .Some(box) = scene.rect_of(panel) else { assert false; return }
+    let .Some(last) = scene.rect_of(form.child("grid-group").child("hide-settings")) else { assert false; return }
+    assert box.h == 440.0 && last.h == SETTINGS_ROW && last.y + last.h <= box.y + box.h
+    s.grid_custom = true
+    scene.invalidate()
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    // The steppers and the titles are seen without scrolling.
+    let .Some(titles) = scene.rect_of(form.child("grid-group").child("titles")) else { assert false; return }
+    assert titles.y + titles.h <= box.y + box.h
+}

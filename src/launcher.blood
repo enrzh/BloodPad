@@ -21,6 +21,10 @@ pub enum Action {
     ToggleSettingsButton
     ToggleTitles
     TitleLines { count: u32 }
+    GridSize { columns: u64, rows: u64 }
+    GridCustom
+    GridColumns { count: u64 }
+    GridRows { count: u64 }
     Icon { style: u32 }
     Shortcut { choice: u32 }
     ToggleCommandSpace
@@ -74,6 +78,11 @@ pub struct Launcher {
     // Titles below apps and folders, and how many lines they may take. 0 is the whole title.
     show_titles: bool = true
     title_lines: u32 = 1
+    // The chosen size of the grid. `columns` and `lines` are what the window has room for.
+    grid_columns: u64 = 7
+    grid_rows: u64 = 5
+    // Set by hand, even if a preset has the same numbers.
+    grid_custom: bool = false
     classic: bool = false
     solid: bool = false
     badges: std.Vec<ui.ImageId>
@@ -415,6 +424,10 @@ impl ui.App<Action> for Launcher {
                 s.save = true
                 s.dirty = true
             }
+            .GridSize { columns, rows } => { if grid_preset(columns, rows) { choose_grid(mut s, columns, rows, false) } }
+            .GridCustom => choose_grid(mut s, s.grid_columns, s.grid_rows, true)
+            .GridColumns { count } => choose_grid(mut s, count, s.grid_rows, true)
+            .GridRows { count } => choose_grid(mut s, s.grid_columns, count, true)
             .Icon { style } => {
                 // Picking the same icon again retries a failed save.
                 if style > 3 || (style == icon_style(s) && !s.write_error) { return }
@@ -450,6 +463,27 @@ impl ui.App<Action> for Launcher {
             }
         }
     }
+}
+
+/// Columns and rows to choose from. The second one is the default.
+pub const GRID_PRESETS: [(u64, u64); 4] = [(6, 4), (7, 5), (8, 5), (9, 6)]
+pub const GRID_COLUMNS: (u64, u64) = (4, 12)
+pub const GRID_ROWS: (u64, u64) = (3, 8)
+
+pub fn grid_preset(columns: u64, rows: u64) -> bool {
+    for (c, r) in GRID_PRESETS { if c == columns && r == rows { return true } }
+    false
+}
+
+/// Takes effect at once: the grid behind the settings changes its cells and pages, and the pictures their size.
+pub fn choose_grid(mut s: Launcher, columns: u64, rows: u64, custom: bool) {
+    // The list of hidden apps borrows columns and lines. It offers no grid size.
+    if s.page == 2 { return }
+    s.grid_columns = std.num.max(GRID_COLUMNS.0, std.num.min(GRID_COLUMNS.1, columns))
+    s.grid_rows = std.num.max(GRID_ROWS.0, std.num.min(GRID_ROWS.1, rows))
+    s.grid_custom = custom
+    s.save = true
+    fit_desktop(mut s, s.flow.width, s.flow.height)
 }
 
 pub fn back(mut s: Launcher) {

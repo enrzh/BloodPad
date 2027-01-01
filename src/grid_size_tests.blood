@@ -1,0 +1,173 @@
+namespace bloodpad
+
+priv fn wide_desk(w: f32, h: f32) -> Launcher {
+    let s = launcher()
+    s.loading = false
+    s.flow.width = w
+    s.flow.height = h
+    for i in 0..100u64 {
+        let path = std.text.concat("/", count_text(i))
+        s.apps.push(app(path, path, path))
+    }
+    fit_desktop(mut s, w, h)
+    refilter(mut s)
+    s.save = false
+    s.dirty = false
+    s
+}
+
+priv fn reread(s: Launcher) -> Launcher needs { MacApps } {
+    let data = encode_settings(s)
+    let copy = launcher()
+    // Values from before must not survive a file without the record.
+    copy.grid_columns = 11
+    copy.grid_rows = 7
+    copy.grid_custom = true
+    assert decode_settings(mut copy, data)
+    MacApps.release(data)
+    copy
+}
+
+test "every preset applies at once, turns into pages and survives a round trip" {
+    provide { MacApps } {
+        let scene = ui.Scene.open<Action>(1024, 1440.0, 900.0)
+        defer scene.close()
+        let s = wide_desk(1440.0, 900.0)
+        assert s.columns == 7 && s.lines == 5 && page_count(s) == 3 && !s.grid_custom
+        let old = encode_settings(s)
+        assert MacApps.count(old) == 2
+        switch_page(mut s, 5)
+        for (c, r) in [(6u64, 4u64), (8, 5), (9, 6), (7, 5)] {
+            s.selected = 60
+            s.save = false
+            s.dirty = false
+            ui.dispatch(mut scene, mut s, Action.GridSize { columns: c, rows: r })
+            assert s.save && s.dirty && s.columns == c && s.lines == r && !s.grid_custom
+            assert page_count(s) == (100 + c * r - 1) / (c * r)
+            // The page with the selected app stays in view.
+            assert s.first == 60 / (c * r) * r && s.first % s.lines == 0
+            let copy = reread(s)
+            assert copy.grid_columns == c && copy.grid_rows == r && !copy.grid_custom && copy.extensions.is_empty()
+            fit_desktop(mut copy, 1440.0, 900.0)
+            assert copy.columns == c && copy.lines == r
+            // The same size on the next opening.
+            prepare_reopen(mut copy, false, 1440.0, 900.0)
+            assert copy.columns == c && copy.lines == r
+        }
+        // A size that is no preset is not one.
+        s.save = false
+        ui.dispatch(mut scene, mut s, Action.GridSize { columns: 12, rows: 8 })
+        assert !s.save && s.columns == 7 && s.lines == 5
+        assert decode_settings(mut s, old) && s.grid_columns == 7 && s.grid_rows == 5
+        MacApps.release(old)
+    }
+}
+
+test "an own size is kept within 4 to 12 columns and 3 to 8 rows" {
+    provide { MacApps } {
+        let scene = ui.Scene.open<Action>(1024, 1920.0, 1080.0)
+        defer scene.close()
+        let s = wide_desk(1920.0, 1080.0)
+        // Custom starts from what is there, and is remembered as such.
+        ui.dispatch(mut scene, mut s, Action.GridCustom)
+        assert s.grid_custom && s.columns == 7 && s.lines == 5 && s.save
+        assert reread(s).grid_custom
+        for c in [0u64, 3, 4, 5, 11, 12, 13, 999] {
+            for r in [0u64, 2, 3, 4, 7, 8, 9, 999] {
+                ui.dispatch(mut scene, mut s, Action.GridColumns { count: c })
+                ui.dispatch(mut scene, mut s, Action.GridRows { count: r })
+                let columns = std.num.max(4u64, std.num.min(12u64, c))
+                let rows = std.num.max(3u64, std.num.min(8u64, r))
+                assert s.grid_custom && s.columns == columns && s.lines == rows
+                assert page_count(s) == (100 + columns * rows - 1) / (columns * rows)
+                let copy = reread(s)
+                assert copy.grid_custom && copy.grid_columns == columns && copy.grid_rows == rows
+            }
+        }
+        // Back to a preset.
+        ui.dispatch(mut scene, mut s, Action.GridSize { columns: 7, rows: 5 })
+        let data = encode_settings(s)
+        assert !s.grid_custom && MacApps.count(data) == 2
+        MacApps.release(data)
+    }
+}
+
+test "a stored size outside the limits is kept but not used" {
+    provide { MacApps } {
+        for (field, value) in [("v1", "custom 3x5"), ("v1", "custom 13x5"), ("v1", "custom 7x2"), ("v1", "custom 7x9"), ("v1", "custom 7"), ("v1", "custom "), ("v1", "custom 07x5"), ("v1", "custom 7x5x1"), ("v1", "10x7"), ("v1", "auto"), ("v2", "9x6")] {
+            let s = launcher()
+            s.extensions.push(ExtraRecord { tag: "grid-size", field: field.clone(), value: value.clone() })
+            let copy = reread(s)
+            assert copy.grid_columns == 7 && copy.grid_rows == 5 && !copy.grid_custom
+            assert copy.extensions.len() == 1 && copy.extensions[0].value == value
+        }
+    }
+}
+
+test "every size is complete wherever 7 by 5 is, and smaller windows keep usable cells" {
+    for (w, h) in [(1078.0f32, 790.0f32), (1280.0, 800.0), (1440.0, 900.0), (1920.0, 1080.0), (1080.0, 1920.0), (5120.0, 2880.0)] {
+        let s = wide_desk(w, h)
+        for c in 4..13u64 {
+            for r in 3..9u64 {
+                choose_grid(mut s, c, r, true)
+                assert s.columns == c && s.lines == r && page_count(s) == (100 + c * r - 1) / (c * r)
+                let g = desktop_layout(s, w, h)
+                assert g.icon >= 31.9 && g.span <= w && g.row * r.to_f32() + 128.0 <= h + 0.1
+            }
+        }
+    }
+    for (w, h) in [(120.0f32, 100.0f32), (480.0, 480.0), (640.0, 480.0), (960.0, 680.0)] {
+        let s = wide_desk(w, h)
+        for (c, r) in [(4u64, 3u64), (7, 5), (12, 8)] {
+            choose_grid(mut s, c, r, true)
+            assert s.columns >= 1 && s.columns <= c && s.lines >= 1 && s.lines <= r
+            // The choice itself stays, for the next larger screen.
+            assert s.grid_columns == c && s.grid_rows == r
+        }
+    }
+}
+
+test "a new size keeps the pages around an open folder in step" {
+    let s = wide_desk(1440.0, 900.0)
+    let inside = std.Vec.new<str>()
+    for i in 0..40u64 { inside.push(s.apps[i].key.clone()) }
+    s.groups.push(Folder { key: "folder:x", title: "X", members: move inside })
+    for i in 40..100u64 { s.order.push(s.apps[i].key.clone()) }
+    s.order.push("folder:x")
+    refilter(mut s)
+    s.selected = 60
+    s.first = page_row(s)
+    enter_folder(mut s, "folder:x")
+    assert s.flow.under_first == 5 && s.hits.len() == 40
+    switch_page(mut s, 5)
+    for (c, r) in [(6u64, 4u64), (12, 8), (4, 3), (9, 6)] {
+        choose_grid(mut s, c, r, true)
+        assert s.folder == "folder:x" && s.flow.under_first % r == 0 && s.flow.under_first * c < s.flow.under.len()
+        assert s.first % r == 0 && s.first * c < s.hits.len()
+    }
+}
+
+test "the settings show the presets, and the steppers only for an own size, at every width" {
+    for w: f32 in [320.0f32, 480.0, 1440.0] {
+        let scene = ui.Scene.open<Action>(2048, w, 900.0)
+        defer scene.close()
+        let shell = ui.FakeShell {}
+        for en in [true, false] {
+            for own in [true, false] {
+                let s = launcher()
+                s.loading = false
+                s.english = en
+                s.grid_custom = own
+                switch_page(mut s, 5)
+                scene.invalidate()
+                let _ = scene.step(s, mut shell, ui.OutlineText {})
+                let text = std.text.from_utf8_lossy(scene.slab.v.decl.bytes.view_of())
+                assert text.contains(if en { "Grid size" } else { "Rastergröße" }) && text.contains(if en { "Custom" } else { "Eigene" })
+                for (c, r) in GRID_PRESETS {
+                    assert text.contains(std.text.concat(std.text.concat(count_text(c), if w < 400.0 { "×" } else { " × " }), count_text(r)))
+                }
+                for label in if en { ["More Columns", "Fewer Columns", "More Rows", "Fewer Rows"] } else { ["Mehr Spalten", "Weniger Spalten", "Mehr Zeilen", "Weniger Zeilen"] } { assert text.contains(label) == own }
+            }
+        }
+    }
+}

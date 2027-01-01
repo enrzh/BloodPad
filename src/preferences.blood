@@ -63,6 +63,30 @@ priv fn record(data: std.ffi.Ptr<()>, a: str, b: str, c: str) needs { MacApps } 
     MacApps.add(data, std.bytes.of_str(a), std.bytes.of_str(b), std.bytes.of_str(c))
 }
 
+pub fn grid_text(columns: u64, rows: u64) -> str {
+    std.text.concat(std.text.concat(count_text(columns), "x"), count_text(rows))
+}
+
+/// For one and two digits.
+pub fn count_text(n: u64) -> str {
+    let text: str = ""
+    if n >= 10 { text.push_byte(48u8 + (n / 10 % 10).to_u8()) }
+    text.push_byte(48u8 + (n % 10).to_u8())
+    text
+}
+
+// Only a size the settings offer. Anything else is from a later version and stays as it is.
+priv fn stored_grid(value: str) -> Option<(u64, u64, bool)> {
+    for c in GRID_COLUMNS.0..GRID_COLUMNS.1 + 1 {
+        for r in GRID_ROWS.0..GRID_ROWS.1 + 1 {
+            let size = grid_text(c, r)
+            if value == size && grid_preset(c, r) { return .Some((c, r, false)) }
+            if value == std.text.concat("custom ", size) { return .Some((c, r, true)) }
+        }
+    }
+    .None
+}
+
 pub fn encode_settings(s: Launcher) -> std.ffi.Ptr<()> needs { MacApps } {
     let data = MacApps.records()
     let flags: str = ""
@@ -82,6 +106,9 @@ pub fn encode_settings(s: Launcher) -> std.ffi.Ptr<()> needs { MacApps } {
     if s.hide_settings_button { record(data, "settings-button", "v1", "hidden") }
     if !s.show_titles { record(data, "titles", "v1", "hidden") }
     if s.title_lines != 1 { record(data, "title-lines", "v1", if s.title_lines == 2 { "2" } else { "all" }) }
+    if s.grid_custom || s.grid_columns != 7 || s.grid_rows != 5 {
+        record(data, "grid-size", "v1", std.text.concat(if s.grid_custom { "custom " } else { "" }, grid_text(s.grid_columns, s.grid_rows)))
+    }
     if s.command_space { record(data, "command-space", "v1", "on") }
     if s.spotlight_owed { record(data, "spotlight-shortcut", "v1", "restore") }
     for extra in s.extensions { record(data, extra.tag, extra.field, extra.value) }
@@ -111,6 +138,7 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
     let hide_settings_button = false
     let show_titles = true
     let title_lines: u32 = 1
+    let grid: (u64, u64, bool) = (7, 5, false)
     let command_space = false
     let spotlight_owed = false
     let extras = std.Vec.new<ExtraRecord>()
@@ -129,6 +157,8 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
                 show_titles = false
             } else if tag == "title-lines" && middle == "v1" && (value == "2" || value == "all") {
                 title_lines = if value == "2" { 2 } else { ALL_LINES }
+            } else if tag == "grid-size" && middle == "v1" && stored_grid(value) is .Some(size) {
+                grid = size
             } else if tag == "command-space" && middle == "v1" && value == "on" {
                 command_space = true
             } else if tag == "spotlight-shortcut" && middle == "v1" && value == "restore" {
@@ -179,6 +209,9 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
     s.hide_settings_button = hide_settings_button
     s.show_titles = show_titles
     s.title_lines = title_lines
+    s.grid_columns = grid.0
+    s.grid_rows = grid.1
+    s.grid_custom = grid.2
     s.command_space = command_space
     s.spotlight_owed = spotlight_owed
     s.extensions = move extras
