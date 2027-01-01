@@ -64,7 +64,8 @@ pub fn search_keys(name: str) -> str needs { MacApps } {
     }
 }
 
-/// Keeps the keys of the folder titles current. Cheap while no title changes.
+/// Keeps the keys of the folder titles current, and with them the results of a running search.
+/// Cheap while no title changes. Call it after every event that can rename a folder.
 pub fn index_titles(mut s: Launcher) needs { MacApps } {
     let current = s.titles.len() == s.groups.len()
     if current {
@@ -72,8 +73,21 @@ pub fn index_titles(mut s: Launcher) needs { MacApps } {
     }
     if current { return }
     let titles = std.Vec.new<TitleKeys>()
+    // A folder closed right after its new title was filtered with the old keys.
+    let renamed: str = ""
+    if s.titles.len() == s.groups.len() {
+        for i in 0..s.groups.len() { if s.titles[i].title != s.groups[i].title { renamed = s.groups[i].key.clone() } }
+    }
     for group in s.groups { titles.push(TitleKeys { title: group.title.clone(), keys: search_keys(group.title) }) }
     s.titles = move titles
+    // An open folder shows its apps, and the hidden apps are no search. Both filter again when they close.
+    if s.query.len == 0 || s.folder.len > 0 || s.page == 2 { return }
+    let key: str = if s.selected < s.hits.len() { s.hits[s.selected].key.clone() } else { "" }
+    for row in s.hits { if row.key == renamed { renamed = ""; break } }
+    refilter(mut s)
+    select_key(mut s, key)
+    // Back in the results, the folder is selected like after any closing.
+    if renamed.len > 0 { select_key(mut s, renamed) }
 }
 
 /// Append one root to a staging vector. Publish catalog(staging) only after success.

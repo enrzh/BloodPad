@@ -446,6 +446,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                 if s.pending { MacApps.detach() }
                 s.english = MacApps.english(std.bytes.of_str("")) == 1
                 prepare_reopen(mut s, up, w, h)
+                index_titles(mut s)
                 if width != w || height != h {
                     // The host window stays alive. Do not wait for a resize event
                     // to give the first frame and its input targets the new bounds.
@@ -491,6 +492,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                 // Finish a drop before the next event can change the view
                 // or reuse the rollback state for another edit.
                 if s.editing_order { flush_preferences(mut s) }
+                index_titles(mut s)
                 if captured || s.dirty { scene.invalidate() }
                 if captured && old_folder != s.folder {
                     // Start the zoom now, so a click in the same batch meets its guard.
@@ -543,6 +545,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             }
             sync_name(mut s, mut scene, old_naming)
             if s.editing_order || s.editing_hidden { flush_preferences(mut s) }
+            index_titles(mut s)
             if old_page != s.page || old_folder != s.folder {
                 if old_folder != s.folder { step_flow(mut s, MacApps.ticks(), still) }
                 if s.dirty { load_icons(mut sh, mut s) }

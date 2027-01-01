@@ -83,6 +83,50 @@ test "folders are found by title and Pinyin after apps, and lead back to the res
     }
 }
 
+test "a folder renamed during a search stays in the results after closing" {
+    provide { MacApps } {
+        let s = launcher()
+        s.loading = false
+        s.apps = catalog([app("a", "/A.app", "Alpha"), app("b", "/B.app", "Beta"), app("wxa", "/Wxa.app", "Wxa"), app("wxb", "/Wxb.app", "Wxb")])
+        let keys = std.Vec.new<str>()
+        keys.push("id:a")
+        keys.push("id:b")
+        s.groups.push(Folder { key: "folder:x", title: "WX", members: move keys })
+        s.order.push("folder:x")
+        index_titles(mut s)
+        for only in [false, true] {
+            if only { s.apps = catalog([app("a", "/A.app", "Alpha"), app("b", "/B.app", "Beta")]) }
+            s.groups[0].title = "WX"
+            index_titles(mut s)
+            s.query = "wx"
+            refilter(mut s)
+            let count: u64 = if only { 1 } else { 3 }
+            assert s.hits.len() == count
+            select_key(mut s, "folder:x")
+            activate_tile(mut s)
+            begin_name(mut s)
+            s.name.set("微信")
+            // Closing takes over the draft in the same step, before the keys are current.
+            leave_folder(mut s)
+            index_titles(mut s)
+            assert s.folder == "" && s.groups[0].title == "微信" && s.query == "wx"
+            assert s.hits.len() == count && s.hits[s.selected].key == "folder:x"
+            s.editing_order = false
+        }
+        // Without a new title nothing moves.
+        s.dirty = false
+        index_titles(mut s)
+        assert !s.dirty
+        // A failed save brings the old title back, and the results follow.
+        s.query = "weixin"
+        refilter(mut s)
+        assert s.hits.len() == 1
+        s.groups[0].title = "WX"
+        index_titles(mut s)
+        assert s.hits.is_empty() && s.selected == 0
+    }
+}
+
 test "search p95 on 500 entries with Pinyin keys" {
     provide { MacApps } {
         let rows = std.Vec.new<App>()
