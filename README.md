@@ -57,7 +57,8 @@ open .blood/build/BloodPad.app
 
 | To do this | Do that |
 | --- | --- |
-| Show or hide BloodPad | Click its Dock icon or press your global shortcut |
+| Show BloodPad | Click its Dock icon or press your global shortcut |
+| Hide BloodPad | Click its Dock icon again, press Escape, or click the background |
 | Search | Start typing, even inside a folder |
 | Open an app | Click it, or select it with the arrow keys and press Return |
 | Change page | Swipe, scroll, click a dot, or press ⌘← / ⌘→ |
@@ -67,7 +68,7 @@ open .blood/build/BloodPad.app
 | Move an app to another page | Drag it to the left or right edge and pause there |
 | Hide an app | Right-click it and choose "Aus BloodPad ausblenden" (Hide from BloodPad) |
 | Open settings | Press ⌘, or click the gear |
-| Go back or close | Press Escape, or click the background |
+| Go back one step | Press Escape |
 | Quit | Settings → Allgemein (General) → Beenden (Quit) |
 
 Settings also let you restore hidden apps, rescan your apps and choose one of four icons for BloodPad itself. Folders exist only inside BloodPad; your app files are never changed. A folder dissolves when only one app is left in it.
