@@ -94,6 +94,50 @@ static void checkSymbols(void) {
     }
 }
 
+extern NSString *BPIconName(uint32_t);
+static void checkAppIcons(void) {
+    NSArray *names = @[@"ruby", @"classic", @"ruby-solid", @"classic-solid"];
+    NSMutableSet *seen = [NSMutableSet set];
+    uint8_t pixels[128*128*4];
+    for (uint32_t i = 0; i < names.count; ++i) {
+        CHECK([BPIconName(i) isEqual:names[i]]);
+        memset(pixels, 0, sizeof pixels);
+        CHECK(bp_badge_pixels(i, pixels, sizeof pixels));
+        // Transparent margin, opaque centre. Every style is a distinct picture.
+        CHECK(pixels[3] == 0 && pixels[4*(128*64+64)+3] > 250);
+        [seen addObject:[NSData dataWithBytes:pixels length:sizeof pixels]];
+        if (i < 2) continue;
+        // Solid styles carry one flat colour across a tile, no gradient or gloss.
+        for (int y = 32; y < 44; ++y) for (int x = 32; x < 44; ++x)
+            CHECK(!memcmp(pixels + 4*(128*y+x), pixels + 4*(128*38+38), 4));
+    }
+    CHECK(seen.count == 4);
+    CHECK(!BPIconName(4) && !bp_badge(4) && !bp_badge_pixels(4, pixels, sizeof pixels));
+    CHECK(!bp_badge_pixels(0, pixels, sizeof pixels - 1) && !bp_badge_pixels(0, NULL, 0));
+}
+
+@interface BPMenuProbe : NSObject
+@property(nonatomic) NSInteger tag;
+@end
+@implementation BPMenuProbe
+- (void)pick:(NSMenuItem *)item { self.tag = item.tag; }
+@end
+
+extern NSMenu *BPTileMenu(id, BOOL);
+static void checkMenu(void) {
+    BPMenuProbe *probe = [BPMenuProbe new];
+    NSMenu *menu = BPTileMenu(probe, YES);
+    CHECK(menu.numberOfItems == 3 && menu.itemArray[1].isSeparatorItem);
+    CHECK(menu.itemArray[0].enabled && menu.itemArray[2].enabled);
+    [NSApplication sharedApplication];
+    [menu performActionForItemAtIndex:0];
+    CHECK(probe.tag == 1);
+    [menu performActionForItemAtIndex:2];
+    CHECK(probe.tag == 2);
+    CHECK(!BPTileMenu(probe, NO).itemArray[2].enabled);
+    CHECK(!bp_menu(1)); // Never tracks while another app is active.
+}
+
 extern int BPPanelKey(BOOL, BOOL, BOOL, NSUInteger, NSUInteger);
 // Exercise the real event handlers without registering observers or opening windows.
 @interface BPTestInput : NSObject
@@ -202,6 +246,8 @@ static void checkReopenAcrossFocusLoss(void) {
 int main(void) {
     @autoreleasepool {
         checkSymbols();
+        checkAppIcons();
+        checkMenu();
         checkCompositionEscape();
         checkReopenAcrossFocusLoss();
         NSFileManager *fm = NSFileManager.defaultManager;

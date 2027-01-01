@@ -11,7 +11,7 @@ app="$stage/BloodPad.app"
 resources="$app/Contents/Resources"
 mkdir -p "$resources" "$app/Contents/MacOS"
 install -m 755 "$build/BloodPad" "$app/Contents/MacOS/BloodPad"
-for name in ruby classic; do
+for name in ruby classic ruby-solid classic-solid; do
     src="Assets/$name.png"
     cp "$src" "$resources/$name.png"
     setdir="$stage/$name.iconset"

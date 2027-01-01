@@ -2,7 +2,8 @@ namespace bloodpad
 
 priv fn paint(mut sh: ui.Window, mut scene: ui.Scene<Action>, mut s: Launcher) needs { ui.WindowHost } {
     let kind = scene.step_host(s, mut sh)
-    let _ = sh.present(mut scene, kind, true)
+    // The display link runs only while something moves.
+    let _ = sh.present(mut scene, kind, scene.wants_frame() || s.slide != 0 || s.drag.active)
     s.dirty = false
 }
 
@@ -20,12 +21,35 @@ priv fn load_symbols(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, 
     }
 }
 
+// Previews of the four BloodPad icons for the settings, in bp_badge order.
+priv fn load_badges(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, MacApps } {
+    provide { std.mem.Arena } {
+        let pixels: [u8] = std.slice.new<u8>(65536, 0)
+        for i in 0..4u64 {
+            if MacApps.badge_pixels(i.to_u32(), mut pixels) == 1 {
+                s.badges.push(sh.upload_image(pixels, 128, 128))
+            } else { s.badges.push(ui.ImageId.none()) }
+        }
+    }
+}
+
+priv fn reduced_motion() -> bool needs { MacApps } {
+    let info = MacApps.info()
+    let reduced = field_text(info, 0, 5) == "1"
+    MacApps.release(info)
+    reduced
+}
+
+priv fn motion_preference() -> ui.MotionPref needs { MacApps } {
+    if reduced_motion() { .Reduced } else { .Full }
+}
+
 priv fn load_icons(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, MacApps } {
     let next = std.Vec.new<ui.ImageId>()
     let paths = std.Vec.new<str>()
     let wanted = std.Vec.new<str>()
     visible_paths(s, mut wanted)
-    if s.page == 2 && !s.blood_tiles {
+    if s.page == 2 {
         let behind = s.clone()
         switch_page(mut behind, 0)
         visible_paths(behind, mut wanted)
@@ -56,7 +80,6 @@ priv fn load_icons(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, Ma
 }
 
 pub fn visible_paths(s: Launcher, mut wanted: std.Vec<str>) {
-    if s.blood_tiles && s.page != 2 { return }
     let start = s.first * s.columns
     let end = std.num.min(start + s.columns * s.lines, s.hits.len())
     // Keep the lifted image resident even after its original page disappears.
@@ -187,12 +210,17 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
     s.wallpaper = backdrop(mut sh)
     defer sh.release_image(s.wallpaper)
     load_symbols(mut sh, mut s)
+    load_badges(mut sh, mut s)
+    // Blur the real desktop like other macOS overlays. The drawn backdrop stays
+    // as fallback. AppKit itself turns opaque under "Reduce transparency".
+    s.glass = sh.set_glass(ui.GlassKnobs { frost_opacity: 1.0, ..ui.GlassKnobs.off() })
     provide { std.mem.Arena } {
         let rgb: [u8] = std.slice.new<u8>(12, 0)
         MacApps.colors(mut rgb)
         for i in 0..12u64 { s.palette.push(rgb[i]) }
     }
     let scene = ui.Scene.open<Action>(1024, width, height)
+    scene.prefer(motion_preference())
     defer scene.close()
     let local = MacApps.begin(std.bytes.of_str("/Applications"))
     defer release_job(local)
@@ -279,16 +307,12 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
         }
         if visible && s.slide != 0 {
             let reduced = false
-            if s.slide_start == 0 {
-                let info = MacApps.info()
-                reduced = field_text(info, 0, 5) == "1"
-                MacApps.release(info)
-            }
+            if s.slide_start == 0 { reduced = reduced_motion() }
             step_slide(mut s, MacApps.ticks(), reduced)
             scene.invalidate()
         }
         if visible { paint(mut sh, mut scene, mut s) }
-        let delay: u64 = if visible && s.slide != 0 { 8 } else if s.loading || s.pending || s.drag.active { 16 } else { 250 }
+        let delay: u64 = if visible && (s.slide != 0 || scene.wants_frame_now()) { 8 } else if s.loading || s.pending || s.drag.active { 16 } else { 250 }
         let count = sh.poll_window(delay, mut events, mut scene, ui.OutlineText {})
         let batch = std.Vec.new<ui.engine.HostEvent>()
         let signal = MacApps.panel_event()
@@ -331,6 +355,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                     width = w
                     height = h
                 }
+                scene.prefer(motion_preference())
                 visible = reopen_visible(visible, ev.kind)
                 sh.set_visible(visible)
                 MacApps.panel(1)
@@ -376,6 +401,11 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             } else if !sh.route_event(ev, mut scene, mut s) {
                 s.quit = true
             }
+            if s.page == 4 {
+                context_choice(mut s, MacApps.menu(if s.damaged { 0 } else { 1 }))
+                scene.invalidate()
+                if MacApps.active() != 0 { ui.dispatch(mut scene, mut s, Action.Focus) }
+            }
             if s.editing_order || s.editing_hidden { flush_preferences(mut s) }
             if old_page != s.page || old_folder != s.folder {
                 if s.dirty { load_icons(mut sh, mut s) }
@@ -385,6 +415,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             }
         }
     }
+    for id in s.badges { if !id.is_none() { sh.release_image(id) } }
     for id in s.symbols { if !id.is_none() { sh.release_image(id) } }
     if s.applied != 0 { let _ = sh.unregister_hotkey(1) }
     0u8

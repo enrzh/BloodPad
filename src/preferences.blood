@@ -78,7 +78,7 @@ pub fn encode_settings(s: Launcher) -> std.ffi.Ptr<()> needs { MacApps } {
         record(data, "folder", group.key, group.title)
         for key in group.members { record(data, "member", group.key, key) }
     }
-    if s.blood_tiles { record(data, "tile-style", "v1", "blood") }
+    if s.solid { record(data, "icon-style", "v1", "solid") }
     for extra in s.extensions { record(data, extra.tag, extra.field, extra.value) }
     data
 }
@@ -102,7 +102,7 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
     let .Some(last) = decimal(epoch) else { return false }
     let hidden = std.Vec.new<App>()
     let order = std.Vec.new<str>()
-    let blood_tiles = false
+    let solid = false
     let extras = std.Vec.new<ExtraRecord>()
     let groups = std.Vec.new<Folder>()
     let folders = std.Vec.new<str>()
@@ -111,8 +111,10 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
         let tag = field_text(data, i, 0)
         if !middle.starts_with("/") && tag != "order" && tag != "folder" && tag != "member" && tag.len > 0 {
             let value = field_text(data, i, 2)
-            if tag == "tile-style" && middle == "v1" && value == "blood" {
-                blood_tiles = true
+            if tag == "icon-style" && middle == "v1" && value == "solid" {
+                solid = true
+            } else if tag == "tile-style" && middle == "v1" && value == "blood" {
+                // Retired option for the tiles inside the pad.
             } else {
                 extras.push(ExtraRecord { tag: tag.clone(), field: middle.clone(), value: move value })
             }
@@ -153,7 +155,7 @@ pub fn decode_settings(mut s: Launcher, data: std.ffi.Ptr<()>) -> bool needs { M
         if key.starts_with("folder:") && !contains_key(folders, key) { return false }
     }
     for group in groups { if group.members.len() < 2 { return false } }
-    s.blood_tiles = blood_tiles
+    s.solid = solid
     s.extensions = move extras
     s.groups = move groups
     s.order = move order
@@ -193,8 +195,7 @@ pub fn sync_preferences(mut s: Launcher, mut sh: ui.Window) needs { MacApps, ui.
         registration(mut s)
     }
     if s.apply_icon {
-        let style: i32 = if s.classic { 1 } else { 0 }
-        s.icon_error = MacApps.badge(style) == 0
+        s.icon_error = MacApps.badge(icon_style(s)) == 0
         s.apply_icon = false
     }
     if !s.checking && (s.check_now || due(s.daily, s.last, MacApps.seconds())) {
@@ -223,6 +224,11 @@ pub fn sync_preferences(mut s: Launcher, mut sh: ui.Window) needs { MacApps, ui.
         if s.newer && MacApps.release_page() == 0 { s.result = "Release konnte nicht geöffnet werden." }
     }
     flush_preferences(mut s)
+}
+
+/// 0 ruby, 1 classic, 2 ruby solid, 3 classic solid. Same order as bp_badge.
+pub fn icon_style(s: Launcher) -> u32 {
+    (if s.classic { 1u32 } else { 0u32 }) + (if s.solid { 2u32 } else { 0u32 })
 }
 
 pub fn flush_preferences(mut s: Launcher) needs { MacApps } {

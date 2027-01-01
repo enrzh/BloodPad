@@ -17,14 +17,12 @@ pub enum Action {
     Back
     Refresh
     ToggleRefresh
-    ToggleIcon
-    ToggleTiles
+    Icon { style: u32 }
     Shortcut { choice: u32 }
     Automatic
     Check
     Release
     Context { index: u64 }
-    Hide
     Restore { index: u64 }
     Quit
 }
@@ -55,7 +53,9 @@ pub struct Launcher {
     page: u32 = 0
     refresh_button: bool = true
     classic: bool = false
-    blood_tiles: bool = false
+    solid: bool = false
+    badges: std.Vec<ui.ImageId>
+    glass: bool = false
     apply_icon: bool = true
     icon_error: bool = false
     hotkey: u32 = 0
@@ -103,7 +103,7 @@ pub struct Launcher {
 }
 
 pub fn launcher() -> Launcher {
-    Launcher { extensions: std.Vec.new<ExtraRecord>(), palette: std.Vec.new<u8>(), groups: std.Vec.new<Folder>(), before_groups: std.Vec.new<Folder>(), order: std.Vec.new<str>(), before_order: std.Vec.new<str>(), symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
+    Launcher { badges: std.Vec.new<ui.ImageId>(), extensions: std.Vec.new<ExtraRecord>(), palette: std.Vec.new<u8>(), groups: std.Vec.new<Folder>(), before_groups: std.Vec.new<Folder>(), order: std.Vec.new<str>(), before_order: std.Vec.new<str>(), symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), paths: std.Vec.new<str>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<ui.ImageId>() }
 }
 
 pub fn refilter(mut s: Launcher) {
@@ -265,7 +265,7 @@ pub fn status_text(s: Launcher) -> str {
     if s.damaged { return "Einstellungen beschädigt oder unlesbar. Datei bleibt unverändert." }
     if s.write_error { return "Einstellungen konnten nicht gespeichert werden." }
     if s.conflict { return "Kürzel nicht verfügbar. Bitte ein anderes wählen." }
-    if s.icon_error { return "Dock-Symbol konnte nicht geladen werden." }
+    if s.icon_error { return "App-Symbol konnte nicht geladen werden." }
     if s.pending { return "App wird geöffnet …" }
     if s.failed { return "Diese App konnte nicht geöffnet werden." }
     if s.loading { return "Apps werden eingelesen …" }
@@ -285,12 +285,13 @@ priv fn focus_query(mut cmds: ui.Cmds<Action>) {
 impl ui.App<Action> for Launcher {
     fn draw(s: Launcher, mut v: ui.View<Action>) {
         let hint = v.style(ui.Style { color: .Some(ui.Color.srgb(214, 221, 239, 1.0)), font: ui.Font { size_pt: 14.0, align: .Center } })
-        let bg = v.style(ui.Style { bg: .Some(ui.Color.srgb(27, 35, 65, 1.0)) })
+        // Over the system material only a light tint keeps white labels readable.
+        let bg = v.style(ui.Style { bg: .Some(if s.glass { ui.Color.srgb(18, 19, 24, 0.34) } else { ui.Color.srgb(27, 35, 65, 1.0) }) })
         let w = v.width()
         let h = v.height()
         // The image and content share the same full-window rectangle.
         v.stack("pad", ui.Box { h: .Fill, style: bg }) { mut v =>
-            v.image("sky", ui.Size.new(w, h), s.wallpaper)
+            if !s.glass { v.image("sky", ui.Size.new(w, h), s.wallpaper) }
             v.col("content", ui.Box { h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
                 if s.page == 2 {
                     let behind = s.clone()
@@ -298,10 +299,10 @@ impl ui.App<Action> for Launcher {
                     desktop(behind, mut v, hint)
                 } else { desktop(s, mut v, hint) }
             }
-            if s.page != 0 {
-                let shade = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.48)) })
+            if s.page != 0 && s.page != 4 {
+                let shade = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.42)), fade_enter: true, fade_exit: true })
                 v.col("overlay", ui.Box { h: .Fixed(h), w: .Fixed(w), align: .Center, justify: .Center, style: shade }) { mut v =>
-                    settings_view(s, mut v, hint)
+                    settings_view(s, mut v)
                 }
                 v.on_click(.Done)
             }
@@ -343,15 +344,16 @@ impl ui.App<Action> for Launcher {
                     if !s.hits[index].key.starts_with("folder:") { switch_page(mut s, 4) }
                 }
             }
-            .Hide => {
-                hide_current(mut s)
-                focus_query(mut cmds)
-            }
             .Restore { index } => unhide(mut s, index)
             .Refresh => { if !s.loading { s.refresh = true } }
             .ToggleRefresh => { s.refresh_button = !s.refresh_button; s.save = true }
-            .ToggleTiles => { s.blood_tiles = !s.blood_tiles; s.dirty = true; s.save = true }
-            .ToggleIcon => { s.classic = !s.classic; s.apply_icon = true; s.save = true }
+            .Icon { style } => {
+                if style > 3 || style == icon_style(s) { return }
+                s.classic = style % 2 == 1
+                s.solid = style >= 2
+                s.apply_icon = true
+                s.save = true
+            }
             .Shortcut { choice } => { s.conflict = false; s.hotkey = choice; s.save = true }
             .Automatic => { s.daily = !s.daily; s.save = true }
             .Check => { if !s.checking { s.check_now = true } }
@@ -379,8 +381,8 @@ impl ui.App<Action> for Launcher {
 }
 
 pub fn back(mut s: Launcher) {
-    let target: u32 = if s.page == 2 || s.page == 3 || s.page == 5 { 1 } else { 0 }
-    switch_page(mut s, target)
+    // Sidebar categories are peers. Leaving any of them closes the settings.
+    switch_page(mut s, 0)
 }
 
 // The hidden list uses the existing arrow, scroll and icon window logic
@@ -419,6 +421,14 @@ priv fn remember_hidden(mut s: Launcher) {
     s.before_selected = s.selected
     s.before_first = s.first
     s.editing_hidden = true
+}
+
+// Result of the native context menu. Page 4 exists only while it is open.
+pub fn context_choice(mut s: Launcher, choice: i32) {
+    if s.page != 4 { return }
+    if choice == 2 { hide_current(mut s) }
+    if s.page == 4 { switch_page(mut s, 0) }
+    if choice == 1 { activate_tile(mut s) }
 }
 
 pub fn hide_current(mut s: Launcher) {

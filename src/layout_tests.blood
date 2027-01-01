@@ -34,11 +34,11 @@ test "compact desktop and settings reserve space for controls and warnings" {
         let p = settings_layout(w, 480.0)
         assert p.side + p.body + p.pad * 2.0 == p.width && p.width < w
         assert p.body >= 300.0 && p.height < 480.0
-        assert s.panel_rows == p.rows && p.rows.to_f32() * 46.0 + 104.0 + p.pad * 2.0 <= p.height
+        assert s.panel_rows == p.rows && SETTINGS_HEAD + p.rows.to_f32() * SETTINGS_ROW + SETTINGS_NOTE + p.pad <= p.height
     }
 }
 
-test "sidebar switches restore the search and escape returns via general" {
+test "sidebar switches restore the search and escape closes from every category" {
     let s = launcher()
     fit_desktop(mut s, 1440.0, 900.0)
     s.query = "alp"
@@ -53,10 +53,12 @@ test "sidebar switches restore the search and escape returns via general" {
     assert s.first == 0 && s.columns == 7 && s.lines == 5
     assert s.hits.len() == 1 && s.hits[0].name == "Alpha"
     navigate(mut s, 27)
-    assert s.page == 1 && !s.closing
-    switch_page(mut s, 3)
-    back(mut s)
-    assert s.page == 1
+    assert s.page == 0 && !s.closing && s.query == "alp"
+    for page: u32 in [1u32, 2, 3, 5] {
+        switch_page(mut s, page)
+        back(mut s)
+        assert s.page == 0 && s.columns == 7 && s.hits.len() == 1
+    }
     switch_page(mut s, 2)
     switch_page(mut s, 0)
     assert s.page == 0 && s.query == "alp" && s.hits.len() == 1
@@ -75,11 +77,14 @@ test "restore action identifies the hidden app" {
     assert restore_label("Mail") == "Einblenden · Mail"
 }
 
-test "shortcut selection is readable without colour" {
-    assert shortcut_text("Aus", true) == "✓ Aus"
-    assert shortcut_text("⌃⌥B", true) == "✓ ⌃⌥B"
-    assert shortcut_text("⌃⌥P", true) == "✓ ⌃⌥P"
-    assert shortcut_text("⌃⌥B", false) == "⌃⌥B"
+test "every category and icon choice has its own label" {
+    let titles = [page_title(1), page_title(5), page_title(2), page_title(3)]
+    for i in 0..4u64 {
+        for j in i + 1..4u64 {
+            assert titles[i] != titles[j] && icon_label(i.to_u32()) != icon_label(j.to_u32())
+        }
+    }
+    assert icon_label(0) == "Bubbly Rot" && icon_label(2) == "Solid Rot"
 }
 
 // AX regression: at 1920 × 1080 the wallpaper pushed Apps suchen to
@@ -101,40 +106,54 @@ test "settings leave room for compact controls and bound empty space" {
         for h: f32 in [300.0f32, 360.0, 480.0, 900.0] {
             let g = settings_layout(w, h)
             assert g.body >= 216.0
-            assert g.height <= 400.0 && g.height < h
-            assert g.rows.to_f32() * 46.0 + 104.0 + 2.0 * g.pad <= g.height
+            assert g.height <= 440.0 && g.height < h
+            assert SETTINGS_HEAD + g.rows.to_f32() * SETTINGS_ROW + SETTINGS_NOTE + g.pad <= g.height
         }
     }
 }
 
-test "toolbar and all update actions fit alongside warnings" {
+test "toolbar and sidebar categories fit in small windows" {
     let s = launcher()
     for w: f32 in [320.0f32, 480.0, 900.0] {
         for h: f32 in [300.0f32, 407.0, 408.0, 600.0] {
             let g = settings_layout(w, h)
-            let chrome = 2.0 * g.pad + 34.0 + 5.0 * g.gap
-            assert chrome + 3.0 * g.row + 2.0 + 36.0 + 20.0 + 24.0 + 16.0 <= g.height
-            assert 2.0 * g.pad + 34.0 + 4.0 * 36.0 + 7.0 * 6.0 + 1.0 + 30.0 <= g.height
+            // The form scrolls. Heading, warning and two rows always stay visible.
+            assert SETTINGS_HEAD + SETTINGS_NOTE + 2.0 * SETTINGS_ROW <= g.height
+            assert 24.0 + 4.0 * 32.0 + 3.0 * 2.0 <= g.height
             let d = desktop_layout(s, w, h)
             assert d.wing >= 2.0 * 34.0 + 8.0 + 24.0 && d.search > 54.0
         }
     }
 }
 
-test "hidden apps use the single word sidebar label and full heading" {
-    for w: f32 in [1920.0f32, 480.0, 320.0] {
-        let g = settings_layout(w, 1080.0)
-        assert hidden_label(g, true) == "Versteckt"
-        assert hidden_label(g, false) == "Ausgeblendete Apps"
-    }
+test "full size settings show general and appearance without scrolling" {
+    let g = settings_layout(1440.0, 900.0)
+    assert g.width == 700.0 && g.height == 440.0 && !g.compact && g.rows == 7
+    let gaps: f32 = 4.0 * 4.0
+    let general = 22.0 + SETTINGS_ROW + 36.0 + 2.0 * SETTINGS_ROW + 1.0 + gaps
+    let appearance = 22.0 + 76.0 + 46.0 + 36.0 + SETTINGS_ROW + gaps
+    assert SETTINGS_HEAD + SETTINGS_NOTE + general <= g.height
+    assert SETTINGS_HEAD + SETTINGS_NOTE + appearance <= g.height
 }
 
-test "settings cap at 360 points with full size update rows" {
-    for h: f32 in [1080.0f32, 384.0, 383.0] {
-        let g = settings_layout(1920.0, h)
-        assert g.height == smaller(360.0, h - 24.0)
-        if h >= 384.0 { assert g.row == 52.0 && g.gap >= 6.0 }
-        let chrome = 2.0 * g.pad + 34.0 + 5.0 * g.gap
-        assert chrome + 3.0 * g.row + 2.0 + 36.0 + 20.0 + 24.0 + 16.0 <= g.height
+test "context menu choices open, hide or dismiss" {
+    for choice: i32 in [0i32, 1, 2] {
+        let s = launcher()
+        publish(mut s, [app("a", "/A.app", "Alpha"), app("b", "/B.app", "Beta")], false)
+        s.selected = 1
+        switch_page(mut s, 4)
+        context_choice(mut s, choice)
+        assert s.page == 0 && s.request == (choice == 1)
+        assert s.hidden.len() == (if choice == 2 { 1u64 } else { 0u64 })
+        assert s.hits.len() == (if choice == 2 { 1u64 } else { 2u64 })
+        if choice == 2 { assert s.hidden[0].name == "Beta" }
     }
+    let s = launcher()
+    publish(mut s, [app("a", "/A.app", "Alpha")], false)
+    s.damaged = true
+    switch_page(mut s, 4)
+    context_choice(mut s, 2)
+    assert s.page == 0 && s.hidden.is_empty() && s.hits.len() == 1
+    context_choice(mut s, 1)
+    assert !s.request
 }

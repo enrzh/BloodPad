@@ -36,9 +36,13 @@ pub fn symbol(s: Launcher, mut v: ui.View<Action>, index: u64, size: f32) {
 }
 
 pub fn missing_app(s: Launcher, mut v: ui.View<Action>, size: f32) {
-    let base = v.style(ui.Style { radius: size * 0.23, bg: .Some(ui.Color.srgb(142, 153, 175, 0.58)) })
-    v.col("missing", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: base }) { mut v =>
-        symbol(s, mut v, 5, size * 0.66)
+    // System icons carry a transparent margin. Match their visible shape.
+    let body = size * 0.81
+    let base = v.style(ui.Style { radius: body * 0.23, bg: .Some(ui.Color.srgb(142, 153, 175, 0.58)) })
+    v.col("slot", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v =>
+        v.col("missing", ui.Box { w: .Fixed(body), h: .Fixed(body), align: .Center, justify: .Center, style: base }) { mut v =>
+            symbol(s, mut v, 5, body * 0.66)
+        }
     }
 }
 
@@ -49,29 +53,7 @@ pub fn cached_icon(s: Launcher, path: str) -> ui.ImageId {
     ui.ImageId.none()
 }
 
-pub fn tile_initial(name: str) -> str {
-    let result: str = ""
-    for c: u32 in name.chars() {
-        if c <= 32 || c == 160 || (c >= 0x2000 && c <= 0x200b) || c == 0x3000 { continue }
-        result.push_char(std.text.Char(c))
-        break
-    }
-    result
-}
-
 priv fn app_image(s: Launcher, mut v: ui.View<Action>, row: App, size: f32) {
-    if s.blood_tiles {
-        let initial = tile_initial(row.name)
-        if initial.len == 0 { missing_app(s, mut v, size); return }
-        let shape = v.style(ui.Style { radius: size * 0.235, bg: .Some(ui.Color.srgb(175, 22, 53, 1.0)),
-            border_w: 1.0, border: .Some(ui.Color.srgb(255, 255, 255, 0.25)) })
-        let glyph = v.style(ui.Style { color: .Some(ui.Color.srgb(255, 255, 255, 1.0)),
-            font: ui.Font { size_pt: size * 0.49, align: .Center, face: ui.FACE_MEDIUM } })
-        v.col("blood", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: shape }) { mut v =>
-            v.text_box("initial", initial, .Fixed(size), .Fixed(size * 0.72), glyph)
-        }
-        return
-    }
     let image = cached_icon(s, row.path)
     if image.is_none() { missing_app(s, mut v, size) }
     else { v.image("icon", ui.Size.new(size, size), image) }
@@ -109,7 +91,12 @@ priv fn tile(s: Launcher, mut v: ui.View<Action>, i: u64, g: DesktopLayout, labe
     })
     v.col_ix(i, ui.Box { w: .Fixed(g.pitch - 8.0), h: .Fixed(g.row - 4.0), align: .Center, justify: .Center, gap: 3.0, style: surface }) { mut v =>
         if !s.drag.active || i != s.drag.source {
-            tile_image(s, mut v, s.hits[i], g.icon)
+            // macOS dims an icon while the button is down.
+            let held = s.drag.pressed && !s.drag.active && i == s.drag.source
+            let press = v.style(ui.Style { opacity: if held { 0.55 } else { 1.0 } })
+            v.col("art", ui.Box { w: .Fixed(g.icon), h: .Fixed(g.icon), style: press }) { mut v =>
+                tile_image(s, mut v, s.hits[i], g.icon)
+            }
             v.text_box("name", s.hits[i].name, .Fixed(g.pitch - 12.0), .Fixed(20.0), label)
         }
     }
@@ -171,7 +158,7 @@ priv fn dots(s: Launcher, mut v: ui.View<Action>) {
 
 priv fn draw_grid(s: Launcher, mut v: ui.View<Action>, g: DesktopLayout) {
     let label = v.style(ui.Style { color: .Some(ui.Color.srgb(253, 253, 255, 1.0)),
-        font: ui.Font { size_pt: 15.0, align: .Center, face: ui.FACE_MEDIUM } })
+        font: ui.Font { size_pt: 13.0, align: .Center, face: ui.FACE_MEDIUM } })
     let inset = ui.Insets {
         left: if s.shift > 0.0 { 2.0 * s.shift } else { 0.0 },
         right: if s.shift < 0.0 { -2.0 * s.shift } else { 0.0 },
@@ -191,7 +178,7 @@ priv fn draw_grid(s: Launcher, mut v: ui.View<Action>, g: DesktopLayout) {
 
 pub fn round_tool(s: Launcher, mut v: ui.View<Action>, id: str, index: u64, name: str, action: Action) {
     let bg = v.style(ui.Style { radius: 17.0, bg: .Some(ui.Color.srgb(255, 255, 255, 0.09)),
-        hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.20)) })
+        hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.16)), pressed_bg: .Some(ui.Color.srgb(255, 255, 255, 0.28)) })
     v.col(id, ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), align: .Center, justify: .Center, style: bg }) { mut v =>
         symbol(s, mut v, index, if index == 3 { 16.0 } else { 22.0 })
     }
@@ -224,7 +211,13 @@ pub fn desktop(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId) {
             v.col("lens", ui.Box { w: .Fixed(40.0), h: .Fixed(22.0), align: .Center, justify: .Center }) { mut v =>
                 symbol(s, mut v, 0, 20.0)
             }
-            if s.page != 0 { v.text("term", s.query, hint) }
+            // Keep the field's look while the settings cover it.
+            if s.page != 0 {
+                let term = v.style(ui.Style { color: .Some(ui.Color.srgb(255, 255, 255, if s.query.len == 0 { 0.5 } else { 1.0 })), font: ui.Font { size_pt: 16.0 } })
+                v.row("term", ui.Box { w: .Fixed(g.search - 54.0), h: .Fixed(g.field_height), align: .Center }.with_pad_xy(8.0, 0.0)) { mut v =>
+                    v.text_box("text", if s.query.len == 0 { "Apps suchen" } else { s.query }, .Fill, .Fixed(22.0), term)
+                }
+            }
             else {
             v.field("query", "Apps suchen", s.query, ui.FieldSpec {
                 w: .Fixed(g.search - 54.0), h: .Fixed(g.field_height), font: .Some(ui.Font { size_pt: 16.0 }), style: field

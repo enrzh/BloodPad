@@ -95,36 +95,64 @@ test "search p95 on 500 isolated entries" {
     }
 }
 
-test "Blood and Normal round trip independently of Dock and future extensions" {
+test "app icon colour and finish round trip independently of future extensions" {
     provide { MacApps } {
         let scene = ui.Scene.open<Action>(512, 600.0, 400.0)
         defer scene.close()
         let s = launcher()
         switch_page(mut s, 5)
         s.apply_icon = false
-        assert !s.blood_tiles && !s.classic
-        assert tile_initial("  Finder") == "F" && tile_initial("　音乐") == "音"
-        assert tile_initial("") == "" && tile_initial("   ") == ""
-        s.extensions.push(ExtraRecord { tag: "tile-style", field: "v2", value: "blood" })
-        s.extensions.push(ExtraRecord { tag: "tile-style", field: "v1", value: "future" })
-        for active in [true, false, true, false] {
-            s.dirty = false
+        assert icon_style(s) == 0 && !s.solid
+        s.extensions.push(ExtraRecord { tag: "icon-style", field: "v2", value: "solid" })
+        s.extensions.push(ExtraRecord { tag: "icon-style", field: "v1", value: "future" })
+        for style: u32 in [2u32, 3, 1, 0, 3, 0] {
+            s.apply_icon = false
             s.save = false
-            ui.dispatch(mut scene, mut s, Action.ToggleTiles)
-            assert s.blood_tiles == active && s.save && s.dirty && !s.apply_icon
+            ui.dispatch(mut scene, mut s, Action.Icon { style: style })
+            assert icon_style(s) == style && s.save && s.apply_icon
+            assert s.solid == (style >= 2) && s.classic == (style % 2 == 1)
             let data = encode_settings(s)
-            assert field_text(data, 0, 0) == "BloodPad1"
-            assert MacApps.count(data) == (if active { 5u64 } else { 4u64 })
+            assert field_text(data, 0, 0) == "BloodPad1" && field_text(data, 0, 1).len == 4
+            assert MacApps.count(data) == (if style >= 2 { 5u64 } else { 4u64 })
             let copy = launcher()
-            copy.blood_tiles = !active
+            copy.solid = style < 2
             assert decode_settings(mut copy, data)
             MacApps.release(data)
-            assert copy.blood_tiles == active && copy.classic == s.classic
+            assert icon_style(copy) == style && copy.apply_icon
             assert copy.extensions.len() == 2 && copy.extensions[0].field == "v2"
             assert copy.extensions[1].value == "future"
-            ui.dispatch(mut scene, mut s, Action.ToggleIcon)
-            assert s.apply_icon && s.classic != copy.classic && s.blood_tiles == active
-            s.apply_icon = false
         }
+        // The current or an unknown style changes nothing.
+        s.apply_icon = false
+        s.save = false
+        ui.dispatch(mut scene, mut s, Action.Icon { style: 0 })
+        ui.dispatch(mut scene, mut s, Action.Icon { style: 4 })
+        assert icon_style(s) == 0 && !s.save && !s.apply_icon
+    }
+}
+
+test "settings without an icon style record stay glossy" {
+    provide { MacApps } {
+        let s = launcher()
+        let copy = launcher()
+        copy.solid = true
+        let old = encode_settings(s)
+        assert decode_settings(mut copy, old) && icon_style(copy) == 0
+        MacApps.release(old)
+    }
+}
+
+test "retired tile option is dropped and other tile records are kept" {
+    provide { MacApps } {
+        let s = launcher()
+        s.classic = true
+        s.extensions.push(ExtraRecord { tag: "tile-style", field: "v1", value: "blood" })
+        s.extensions.push(ExtraRecord { tag: "tile-style", field: "v2", value: "blood" })
+        let data = encode_settings(s)
+        let copy = launcher()
+        assert decode_settings(mut copy, data)
+        MacApps.release(data)
+        assert copy.extensions.len() == 1 && copy.extensions[0].field == "v2"
+        assert icon_style(copy) == 1
     }
 }

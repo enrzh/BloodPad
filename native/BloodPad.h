@@ -46,7 +46,14 @@ BPData *bp_records(void);
 void bp_add(BPData *, const uint8_t *, size_t, const uint8_t *, size_t, const uint8_t *, size_t);
 int32_t bp_save(const BPData *, const uint8_t *, size_t);
 BPData *bp_load(const uint8_t *, size_t);
-int32_t bp_badge(int32_t classic);
+// App icon of BloodPad itself. 0 ruby, 1 classic, 2 ruby solid, 3 classic solid.
+// Applies to the running process. Returns 0 for unknown styles or missing files.
+int32_t bp_badge(uint32_t style);
+// Main thread, 128 x 128 straight-alpha sRGB RGBA8 preview of the same styles.
+int32_t bp_badge_pixels(uint32_t style, uint8_t *out, size_t capacity);
+// Main thread. Tracks a native context menu at the pointer until it closes.
+// 0 dismissed, 1 open, 2 hide. Hiding is disabled when can_hide is 0.
+int32_t bp_menu(int32_t can_hide);
 int32_t bp_front(void);
 void bp_panel(int32_t state);
 int32_t bp_event(void);

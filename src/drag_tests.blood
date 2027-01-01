@@ -442,32 +442,31 @@ test "escape unwinds drag settings folder and grid in order" {
     assert s.closing
 }
 
-test "Blood skips system icons in previews folders and searches and Normal restores them" {
+test "folders, previews and searches load system icons beside a solid app icon" {
     provide { MacApps } {
         let s = drag_fixture()
         dwell_drop(mut s, 190, 410)
         saved(mut s, true)
-        s.blood_tiles = true
+        s.solid = true
         s.classic = true
         let data = encode_settings(s)
         assert field_text(data, 0, 0) == "BloodPad3"
         let copy = launcher()
         assert decode_settings(mut copy, data)
         MacApps.release(data)
-        assert copy.blood_tiles && copy.classic && copy.groups.len() == 1
+        assert copy.solid && copy.classic && copy.groups.len() == 1
         publish(mut copy, s.apps, false)
         let paths = std.Vec.new<str>()
         visible_paths(copy, mut paths)
-        assert paths.is_empty() && copy.hits[0].key.starts_with("folder:")
+        assert paths.len() >= 2 && copy.hits[0].key.starts_with("folder:")
         navigate(mut copy, 13)
+        paths.clear()
         visible_paths(copy, mut paths)
-        assert paths.is_empty() && copy.folder.len > 0 && copy.hits.len() == 2
+        assert paths.len() == 2 && copy.folder.len > 0 && copy.hits.len() == 2
         leave_folder(mut copy)
         copy.query = "A"
         refilter(mut copy)
-        visible_paths(copy, mut paths)
-        assert paths.is_empty() && copy.hits.len() == 1
-        copy.blood_tiles = false
+        paths.clear()
         visible_paths(copy, mut paths)
         assert paths.len() == 1 && paths[0] == "/A.app"
     }

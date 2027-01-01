@@ -230,12 +230,9 @@ BPData *bp_result(const BPData *task) {
     }
 }
 
-int32_t bp_pixels(const uint8_t *path, size_t length, uint8_t *out, size_t capacity) {
+static int32_t imagePixels(NSImage *icon, uint8_t *out, size_t capacity) {
     @autoreleasepool {
         if (!NSThread.isMainThread || !out || capacity < 128*128*4) return 0;
-        NSString *file = absolutePath(path, length);
-        if (!application(file)) return 0;
-        NSImage *icon = [NSWorkspace.sharedWorkspace iconForFile:file];
         NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
             pixelsWide:128 pixelsHigh:128 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
             isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bitmapFormat:0
@@ -258,6 +255,14 @@ int32_t bp_pixels(const uint8_t *path, size_t length, uint8_t *out, size_t capac
             }
         }
         return 1;
+    }
+}
+
+int32_t bp_pixels(const uint8_t *path, size_t length, uint8_t *out, size_t capacity) {
+    @autoreleasepool {
+        NSString *file = absolutePath(path, length);
+        if (!NSThread.isMainThread || !application(file)) return 0;
+        return imagePixels([NSWorkspace.sharedWorkspace iconForFile:file], out, capacity);
     }
 }
 
@@ -350,16 +355,31 @@ BPData *bp_load(const uint8_t *location, size_t length) {
     }
 }
 
-int32_t bp_badge(int32_t classic) {
+// Bit 0 selects the colour (ruby, classic), bit 1 the finish (glossy, solid).
+NSString *BPIconName(uint32_t style) {
+    NSArray *names = @[@"ruby", @"classic", @"ruby-solid", @"classic-solid"];
+    return style < names.count ? names[style] : nil;
+}
+
+static NSImage *appIcon(uint32_t style) {
+    NSString *name = BPIconName(style);
+    if (!name) return nil;
+    NSString *file = [NSBundle.mainBundle pathForResource:name ofType:@"png"];
+    if (!file) file = [NSString stringWithFormat:@"Assets/%@.png", name];
+    return [[NSImage alloc] initWithContentsOfFile:file];
+}
+
+int32_t bp_badge(uint32_t style) {
     @autoreleasepool {
-        NSString *name = classic ? @"classic" : @"ruby";
-        NSString *file = [NSBundle.mainBundle pathForResource:name ofType:@"png"];
-        if (!file) file = [NSString stringWithFormat:@"Assets/%@.png", name];
-        NSImage *image = [[NSImage alloc] initWithContentsOfFile:file];
+        NSImage *image = appIcon(style);
         if (!image) return 0;
         NSApp.applicationIconImage = image;
         return 1;
     }
+}
+
+int32_t bp_badge_pixels(uint32_t style, uint8_t *out, size_t capacity) {
+    @autoreleasepool { return imagePixels(appIcon(style), out, capacity); }
 }
 
 int32_t bp_front(void) {
@@ -593,7 +613,43 @@ int BPPanelKey(BOOL shown, BOOL active, BOOL own, NSUInteger code, NSUInteger fl
 }
 @end
 
+@interface BPMenuTarget : NSObject
+@property(nonatomic) NSInteger choice;
+@end
+@implementation BPMenuTarget
+- (void)pick:(NSMenuItem *)item { self.choice = item.tag; }
+@end
+
+NSMenu *BPTileMenu(id target, BOOL canHide) {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+    menu.autoenablesItems = NO;
+    NSMenuItem *open = [menu addItemWithTitle:@"Öffnen" action:@selector(pick:) keyEquivalent:@""];
+    open.tag = 1;
+    [menu addItem:NSMenuItem.separatorItem];
+    NSMenuItem *hide = [menu addItemWithTitle:@"Aus BloodPad ausblenden" action:@selector(pick:) keyEquivalent:@""];
+    hide.tag = 2;
+    hide.enabled = canHide;
+    open.target = hide.target = target;
+    return menu;
+}
+
 static BPPanelEvents *events;
+// The menu owns the keyboard while it tracks. Escape must close only the menu.
+static BOOL menuOpen;
+int32_t bp_menu(int32_t canHide) {
+    if (!NSThread.isMainThread || !NSApp.active) return 0;
+    @autoreleasepool {
+        BPMenuTarget *target = [BPMenuTarget new];
+        NSMenu *menu = BPTileMenu(target, canHide != 0);
+        menu.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        menuOpen = YES;
+        [menu popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil];
+        menuOpen = NO;
+        // Focus may have moved on while the menu was open.
+        return NSApp.active ? (int32_t)target.choice : 0;
+    }
+}
+
 void bp_panel(int32_t state) {
     if (state < 0) {
         if (!events) return;
@@ -615,7 +671,7 @@ void bp_panel(int32_t state) {
             andSelector:@selector(reopen:reply:) forEventClass:'aevt' andEventID:'rapp'];
         events.monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
             handler:^NSEvent *(NSEvent *event) {
-                return [events filterKey:event active:NSApp.active keyWindow:NSApp.keyWindow];
+                return menuOpen ? event : [events filterKey:event active:NSApp.active keyWindow:NSApp.keyWindow];
             }];
     }
     events.shown = state != 0;
