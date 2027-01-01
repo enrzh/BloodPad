@@ -582,17 +582,22 @@ static int spotlightBinding(NSDictionary *keys) {
     NSDictionary *entry = keys[@"64"];
     if (!entry) return 1;
     if (![entry isKindOfClass:NSDictionary.class]) return -1;
+    // Without a value macOS uses its default, ⌘Space.
     NSDictionary *value = entry[@"value"];
+    if (!value) return 1;
+    if (![value isKindOfClass:NSDictionary.class]) return -1;
     // Mouse buttons are stored under another type.
-    if ([value isKindOfClass:NSDictionary.class] && value[@"type"] && ![value[@"type"] isEqual:@"standard"]) return 0;
-    NSArray *parts = [value isKindOfClass:NSDictionary.class] ? value[@"parameters"] : nil;
-    if (!parts) return 1;
+    NSString *type = value[@"type"];
+    if (type && ![type isEqual:@"standard"]) return 0;
     // Character, key code, modifiers. macOS stores 32 or 65535 as the character of the same ⌘Space.
-    if (![parts isKindOfClass:NSArray.class] || parts.count < 3 ||
-        ![parts[1] isKindOfClass:NSNumber.class] || ![parts[2] isKindOfClass:NSNumber.class]) return -1;
+    NSArray *parts = value[@"parameters"];
+    if (![parts isKindOfClass:NSArray.class] || parts.count < 3) return -1;
+    for (NSUInteger i = 0; i < 3; i++) if (![parts[i] isKindOfClass:NSNumber.class]) return -1;
+    NSInteger character = [parts[0] integerValue];
     NSUInteger mask = NSEventModifierFlagCommand | NSEventModifierFlagControl |
-        NSEventModifierFlagOption | NSEventModifierFlagShift;
-    return [parts[1] integerValue] == 49 && ([parts[2] unsignedIntegerValue] & mask) == NSEventModifierFlagCommand;
+        NSEventModifierFlagOption | NSEventModifierFlagShift | NSEventModifierFlagFunction;
+    return type && (character == 32 || character == 65535) && [parts[1] integerValue] == 49 &&
+        ([parts[2] unsignedIntegerValue] & mask) == NSEventModifierFlagCommand;
 }
 
 static BOOL spotlightOn(NSDictionary *keys) {

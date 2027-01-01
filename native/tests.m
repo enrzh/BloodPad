@@ -858,6 +858,18 @@ static void checkSpotlightReturn(void) {
         store(entry);
         CHECK(BPSpotlightChange(file, 1, activate) == 0 && [stored() isEqual:entry] && runs == 4);
     }
+    // Close to ⌘Space, but not it: ⌘Fn-Space, no type, another character.
+    NSArray *close = @[@{@"type": @"standard", @"parameters": @[@32, @49, @9437184]},
+        @{@"parameters": @[@32, @49, @1048576]}, @{@"type": @"standard", @"parameters": @[@97, @49, @1048576]}];
+    for (NSDictionary *value in close) {
+        CHECK(BPSpotlightState(@{@"64": @{@"enabled": @YES, @"value": value}}) == 0);
+        for (NSNumber *on in @[@NO, @YES]) {
+            NSDictionary *entry = @{@"enabled": on, @"value": value};
+            store(entry);
+            for (int change = 0; change <= 1; change++)
+                CHECK(BPSpotlightChange(file, change, activate) == 0 && [stored() isEqual:entry] && runs == 4);
+        }
+    }
     // macOS writes 32 or 65535 as the character of the same ⌘Space.
     store(@{@"enabled": @NO, @"value": @{@"type": @"standard", @"parameters": @[@32, @49, @(cmd)]}});
     CHECK(BPSpotlightChange(file, 1, activate) == 1 && runs == 5 && [stored()[@"enabled"] boolValue]);
