@@ -1,0 +1,366 @@
+namespace bloodpad
+
+// 1000 x 600, three columns, two lines. The folder "Eins" with its first `inside` apps of X, Y, Z
+// in the first cell, apps A to F, and the folder "Zwei" with P and Q in the slot given.
+priv fn two_folders(inside: u64, slot: u64) -> Launcher {
+    let s = launcher()
+    s.columns = 3
+    s.lines = 2
+    s.loading = false
+    s.refresh = false
+    s.flow.width = 1000.0
+    s.flow.height = 600.0
+    for name in ["A", "B", "C", "D", "E", "F", "P", "Q", "X", "Y", "Z"] {
+        if name == "Z" && inside < 3 { continue }
+        s.apps.push(app(name, std.text.concat("/", name), name))
+    }
+    let one = std.Vec.new<str>()
+    for i in 8..s.apps.len() { one.push(s.apps[i].key.clone()) }
+    let two = std.Vec.new<str>()
+    two.push("id:p")
+    two.push("id:q")
+    s.groups.push(Folder { key: "folder:x", title: "Eins", members: move one })
+    s.groups.push(Folder { key: "folder:p", title: "Zwei", members: move two })
+    s.order.push("folder:x")
+    for i in 0..6u64 {
+        if i + 1 == slot { s.order.push("folder:p") }
+        s.order.push(s.apps[i].key.clone())
+    }
+    if slot == 7 { s.order.push("folder:p") }
+    refilter(mut s)
+    calm(mut s)
+    navigate(mut s, 13)
+    calm(mut s)
+    assert s.folder == "folder:x" && s.hits.len() == inside && s.hits[0].key == "id:x"
+    s
+}
+
+priv fn calm(mut s: Launcher) {
+    s.dirty = false
+    s.slide = 0
+    rest_flow(mut s)
+}
+
+priv fn point(mut s: Launcher, kind: u32, x: f32, y: f32, now: u64) {
+    assert drag_event(mut s, ui.engine.HostEvent { kind: kind, mods: 0, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: now }, 1000.0, 600.0, now)
+}
+
+// The middle of a cell's picture, the same place in a folder and in the grid.
+priv fn cell(mut s: Launcher, kind: u32, n: u64, now: u64) {
+    let g = desktop_layout(s, 1000.0, 600.0)
+    point(mut s, kind, (1000.0 - g.span) * 0.5 + ((n % 3).to_f32() + 0.5) * g.pitch,
+        g.margin + g.band + ((n / 3).to_f32() + 0.5) * g.row - 11.5, now)
+}
+
+priv fn frames(mut s: Launcher, from: u64, count: u64) -> u64 {
+    let now = from
+    for _ in 0..count { now += 16000000; edge_tick(mut s, now); step_flow(mut s, now, false) }
+    now
+}
+
+// Pulls the first app of the open folder out over the left side of the tray.
+priv fn pull(mut s: Launcher) {
+    cell(mut s, ui.engine.EV_DOWN, 0, 1)
+    point(mut s, ui.engine.EV_MOVE, 40.0, 300.0, 1000)
+    assert s.drag.active && s.drag.from == "folder:x" && s.folder == "" && s.hits[s.drag.source].key == "id:x"
+}
+
+// Every app in exactly one place, no folder with fewer than two apps, and a readable file.
+priv fn intact(s: Launcher) -> bool needs { MacApps } {
+    for row in s.apps {
+        let count: u64 = 0
+        for key in s.order { if key == row.key { count += 1 } }
+        for group in s.groups { for key in group.members { if key == row.key { count += 1 } } }
+        if count != 1 { return false }
+    }
+    for group in s.groups { if group.members.len() < 2 || !contains_key(s.order, group.key) { return false } }
+    let data = encode_settings(s)
+    let copy = launcher()
+    let ok = decode_settings(mut copy, data)
+    MacApps.release(data)
+    ok && copy.groups.len() == s.groups.len() && copy.order.len() == s.order.len()
+}
+
+priv fn same_keys(a: [str], b: [str]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+test "the folder closes just beside its tray, on every side" {
+    let s = two_folders(3, 2)
+    let g = desktop_layout(s, 1000.0, 600.0)
+    let top = g.margin + g.band
+    let bottom = top + g.row * 2.0
+    for p in 0..4u64 {
+        let t = s.clone()
+        let u = s.clone()
+        let x: f32 = if p == 0 { 60.0 } else if p == 1 { 940.0 } else { 500.0 }
+        let y: f32 = if p == 2 { top } else if p == 3 { bottom } else { 300.0 }
+        let dx: f32 = if p == 0 { -1.0 } else if p == 1 { 1.0 } else { 0.0 }
+        let dy: f32 = if p == 2 { -1.0 } else if p == 3 { 1.0 } else { 0.0 }
+        cell(mut t, ui.engine.EV_DOWN, 0, 1)
+        // On the rim itself a shaky hand keeps the folder open.
+        point(mut t, ui.engine.EV_MOVE, x + dx * 8.0, y + dy * 8.0, 1000)
+        assert t.folder == "folder:x" && t.drag.active && t.drag.from == ""
+        point(mut t, ui.engine.EV_MOVE, x + dx * 14.0, y + dy * 14.0, 2000)
+        assert t.folder == "" && t.drag.active && t.drag.from == "folder:x" && !t.save && !t.editing_order
+        // Letting go on the rim counts as out.
+        cell(mut u, ui.engine.EV_DOWN, 0, 1)
+        point(mut u, ui.engine.EV_UP, x + dx * 8.0, y + dy * 8.0, 1000)
+        assert u.folder == "" && u.save && u.groups[0].members.len() == 2 && u.hits[1].key == "id:x" && u.selected == 1
+    }
+}
+
+test "the tray ends where it is drawn" {
+    let scene = ui.Scene.open<Action>(1024, 1000.0, 600.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    let s = two_folders(3, 2)
+    scene.invalidate()
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    let .Some(r) = scene.rect_of(ui.key("pad").child("sheet").child("tray")) else { assert false; return }
+    assert !outside_tray(s, 1000.0, 600.0, r.x + 1.0, r.y + 1.0, 0.0) && outside_tray(s, 1000.0, 600.0, r.x - 1.0, r.y + 1.0, 0.0)
+    assert outside_tray(s, 1000.0, 600.0, r.x + 1.0, r.y - 1.0, 0.0)
+    assert !outside_tray(s, 1000.0, 600.0, r.x + r.w - 1.0, r.y + r.h - 1.0, 0.0)
+    assert outside_tray(s, 1000.0, 600.0, r.x + r.w + 1.0, r.y + 1.0, 0.0) && outside_tray(s, 1000.0, 600.0, r.x + 1.0, r.y + r.h + 1.0, 0.0)
+    // The closing folder and the grid are both drawn during the same drag.
+    pull(mut s)
+    step_flow(mut s, 16000000, false)
+    assert s.flow.zoom > 0.0 && s.flow.sheet.len() == 2 && s.flow.sheet[0].key == "id:y"
+    scene.invalidate()
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    assert scene.rect_of(ui.key("pad").child("sheet").child("tray")) is .Some(_)
+    assert scene.rect_of(ui.key("pad").child("pointer").child("pose").child("lifted")) is .Some(_)
+}
+
+test "one drag moves an app from a folder into another on the same page" {
+    provide { MacApps } {
+        let s = two_folders(3, 2)
+        pull(mut s)
+        // The grid looks as before: no tile moved, the app waits behind the last one.
+        assert s.first == 0 && s.hits.len() == 9 && s.hits[2].key == "folder:p" && s.drag.source == 8 && s.drag.gap == 8
+        let now = frames(mut s, 2000, 3)
+        cell(mut s, ui.engine.EV_MOVE, 2, now)
+        assert s.drag.armed && s.hits[s.drag.mate].key == "folder:p"
+        now = frames(mut s, now, 40)
+        assert s.flow.spots[2].glow == 1.0 && s.flow.zoom == 0.0 && s.drag.armed
+        cell(mut s, ui.engine.EV_UP, 2, now)
+        assert s.save && s.groups[0].members.len() == 2 && s.groups[1].members.len() == 3 && s.groups[1].members[2] == "id:x"
+        assert s.folder == "" && s.hits.len() == 8 && s.hits[s.selected].key == "folder:p" && !s.request && s.drag.from == ""
+        let failed = s.clone()
+        saved(mut s, true)
+        assert intact(s)
+        // A failed save leads back into the first folder, with all its apps.
+        saved(mut failed, false)
+        assert failed.write_error && failed.folder == "folder:x" && failed.hits.len() == 3 && failed.groups[1].members.len() == 2
+        assert intact(failed)
+    }
+}
+
+test "pulling out and letting go at once still hits the other folder" {
+    let s = two_folders(3, 2)
+    pull(mut s)
+    // No frame in between.
+    cell(mut s, ui.engine.EV_UP, 2, 2000)
+    assert s.groups[1].members.len() == 3 && s.groups[0].members.len() == 2
+}
+
+test "one drag moves an app into a folder on another page" {
+    provide { MacApps } {
+        let s = two_folders(3, 7)
+        cell(mut s, ui.engine.EV_DOWN, 0, 1)
+        point(mut s, ui.engine.EV_MOVE, 955.0, 300.0, 1000)
+        assert s.folder == "" && s.drag.edge == 0
+        point(mut s, ui.engine.EV_MOVE, 990.0, 300.0, 50000000)
+        assert s.drag.edge == 1
+        // Pulled out towards the screen edge: the page waits longer than usual, then turns.
+        edge_tick(mut s, 700000000)
+        assert s.first == 0
+        edge_tick(mut s, 801000000)
+        assert s.first == 2 && s.drag.active
+        let now = frames(mut s, 801000000, 80)
+        cell(mut s, ui.engine.EV_MOVE, 1, now)
+        assert s.drag.armed && s.hits[s.drag.mate].key == "folder:p"
+        now = frames(mut s, now, 40)
+        assert s.drag.armed && s.flow.spots[1].glow == 1.0
+        cell(mut s, ui.engine.EV_UP, 1, now)
+        assert s.groups[1].members.len() == 3 && s.groups[0].members.len() == 2 && s.first == 2 && s.hits[s.selected].key == "folder:p"
+        saved(mut s, true)
+        assert intact(s)
+    }
+}
+
+test "the next to last app reaches the right folder although its own dissolves" {
+    provide { MacApps } {
+        for slot: u64 in [2u64, 7] {
+            let s = two_folders(2, slot)
+            pull(mut s)
+            let now: u64 = 2000
+            if slot == 7 {
+                point(mut s, ui.engine.EV_MOVE, 500.0, 300.0, now)
+                point(mut s, ui.engine.EV_MOVE, 990.0, 300.0, now)
+                now = frames(mut s, now, 110)
+                assert s.first == 2
+            }
+            // The folder is still there while the app is in the air.
+            assert s.groups.len() == 2 && s.hits[0].key == "folder:x"
+            cell(mut s, ui.engine.EV_MOVE, slot % 6, now)
+            now = frames(mut s, now, 40)
+            cell(mut s, ui.engine.EV_UP, slot % 6, now)
+            assert s.groups.len() == 1 && s.groups[0].key == "folder:p" && s.groups[0].title == "Zwei" && s.groups[0].members.len() == 3
+            assert s.order[0] == "id:y" && s.hits.len() == 8 && s.hits[slot].key == "folder:p" && s.selected == slot
+            let failed = s.clone()
+            saved(mut s, true)
+            assert intact(s)
+            saved(mut failed, false)
+            assert failed.groups.len() == 2 && failed.folder == "folder:x" && intact(failed)
+        }
+    }
+}
+
+test "the last visible app leaves a folder whose other app is hidden" {
+    provide { MacApps } {
+        for to_folder in [true, false] {
+            let s = two_folders(2, 2)
+            s.hidden.push(s.apps[9].clone())
+            refilter(mut s)
+            calm(mut s)
+            assert s.hits.len() == 1
+            pull(mut s)
+            assert s.flow.sheet.is_empty()
+            if to_folder {
+                cell(mut s, ui.engine.EV_UP, 2, 2000)
+                assert s.groups.len() == 1 && s.groups[0].members.len() == 3 && s.hits[s.selected].key == "folder:p"
+            } else {
+                let g = desktop_layout(s, 1000.0, 600.0)
+                // The right rim of the fourth cell sorts.
+                point(mut s, ui.engine.EV_UP, (1000.0 - g.span) * 0.5 + g.pitch - 6.0, g.margin + g.band + g.row * 1.5, 2000)
+                assert s.groups.len() == 1 && s.hits[s.selected].key == "id:x" && s.hits[s.selected + 1].key == "id:b"
+            }
+            saved(mut s, true)
+            assert s.order[0] == "id:y" && intact(s)
+        }
+    }
+}
+
+test "a pulled out app lands on the free grid where it is let go" {
+    provide { MacApps } {
+        for inside: u64 in [3u64, 2] {
+            // Between two tiles, and behind the last one on the second page.
+            let s = two_folders(inside, 2)
+            pull(mut s)
+            let late = s.clone()
+            let g = desktop_layout(s, 1000.0, 600.0)
+            let rim = (1000.0 - g.span) * 0.5 + g.pitch + 6.0
+            point(mut s, ui.engine.EV_MOVE, rim, 300.0, 2000)
+            edge_tick(mut s, 200000000)
+            let place = s.drag.target
+            assert place == 4 && s.drag.gap == 4
+            let next = s.hits[place].key.clone()
+            point(mut s, ui.engine.EV_UP, rim, 300.0, 300000000)
+            assert s.hits.len() == 9 && s.hits[place].key == "id:x" && s.hits[place + 1].key == next && s.selected == place
+            assert s.groups.len() == inside - 1
+            assert s.hits[0].key == (if inside == 3 { "folder:x" } else { "id:y" })
+            saved(mut s, true)
+            assert intact(s)
+            turn(mut late, 1)
+            calm(mut late)
+            cell(mut late, ui.engine.EV_MOVE, 2, 1000000000)
+            assert late.drag.target == 8
+            cell(mut late, ui.engine.EV_UP, 2, 1000001000)
+            assert late.hits.len() == 9 && late.hits[8].key == "id:x" && late.selected == 8 && late.first == 2
+            saved(mut late, true)
+            assert intact(late)
+        }
+    }
+}
+
+test "a pulled out app and another app start a new folder" {
+    provide { MacApps } {
+        let s = two_folders(2, 2)
+        pull(mut s)
+        cell(mut s, ui.engine.EV_MOVE, 1, 2000)
+        assert s.drag.center && !s.drag.armed
+        cell(mut s, ui.engine.EV_UP, 1, 300000000)
+        assert s.groups.len() == 2 && s.groups[1].members[0] == "id:a" && s.groups[1].members[1] == "id:x"
+        assert s.hits[0].key == "id:y" && s.hits[1].key == s.groups[1].key
+        saved(mut s, true)
+        assert intact(s)
+    }
+}
+
+test "back onto its own folder keeps the app, its place and the file" {
+    provide { MacApps } {
+        for inside: u64 in [3u64, 2] {
+            let s = two_folders(inside, 2)
+            pull(mut s)
+            cell(mut s, ui.engine.EV_MOVE, 0, 2000)
+            assert s.drag.armed
+            cell(mut s, ui.engine.EV_UP, 0, 3000)
+            assert !s.save && !s.editing_order && !s.drag.pressed && s.folder == "" && s.hits.len() == 8
+            assert s.hits[s.selected].key == "folder:x" && s.groups[0].members.len() == inside && s.groups[0].members[0] == "id:x"
+            assert intact(s)
+        }
+    }
+}
+
+test "escape, blur, resize and a release outside lead back into the folder" {
+    provide { MacApps } {
+        for kind in [ui.engine.EV_KEY, ui.engine.EV_BLUR, ui.engine.EV_RESIZE, ui.engine.EV_UP] {
+            let s = two_folders(2, 7)
+            let before = s.clone()
+            s.selected = 1
+            pull(mut s)
+            point(mut s, ui.engine.EV_MOVE, 500.0, 300.0, 2000)
+            point(mut s, ui.engine.EV_MOVE, 990.0, 300.0, 3000)
+            let now = frames(mut s, 3000, 60)
+            assert s.first == 2
+            if kind == ui.engine.EV_UP { point(mut s, kind, -4.0, 300.0, now) }
+            else {
+                let used = drag_event(mut s, ui.engine.HostEvent { kind: kind, mods: 0, a: 27, b: 0, t_ns: now }, 1000.0, 600.0, now)
+                assert used == (kind == ui.engine.EV_KEY)
+                // The button is still down. Its release does nothing any more.
+                cell(mut s, ui.engine.EV_UP, 1, now + 1)
+            }
+            assert !s.drag.pressed && !s.drag.active && !s.save && !s.editing_order && !s.request && !s.closing
+            assert s.folder == "folder:x" && s.hits.len() == 2 && s.selected == 1 && s.first == 0
+            assert same_keys(s.order, before.order) && s.groups.len() == 2 && same_keys(s.groups[0].members, before.groups[0].members)
+            let _ = frames(mut s, now, 60)
+            assert s.flow.zoom == 1.0 && !flowing(s) && intact(s)
+        }
+    }
+}
+
+test "closing or reopening the panel ends a pulled out drag in the plain grid" {
+    provide { MacApps } {
+        for reopened in [true, false] {
+            let s = two_folders(2, 2)
+            pull(mut s)
+            if reopened { prepare_reopen(mut s, true, 1000.0, 600.0) } else { dismissed(mut s) }
+            assert s.folder == "" && !s.drag.pressed && !s.save && s.hits.len() == 8 && s.groups[0].members.len() == 2
+            assert intact(s)
+        }
+    }
+}
+
+test "a folder with pages still turns them inside its tray" {
+    let s = two_folders(3, 2)
+    s.groups[0].members.push("id:a")
+    s.groups[0].members.push("id:b")
+    s.groups[0].members.push("id:c")
+    s.groups[0].members.push("id:d")
+    for key in ["id:a", "id:b", "id:c", "id:d"] { reveal(mut s.order, key) }
+    refilter(mut s)
+    calm(mut s)
+    assert page_count(s) == 2
+    cell(mut s, ui.engine.EV_DOWN, 0, 1)
+    point(mut s, ui.engine.EV_MOVE, 925.0, 300.0, 1000)
+    edge_tick(mut s, 401001000)
+    assert s.folder == "folder:x" && s.first == 2 && s.drag.active
+    // Out from the second page as well, and Escape returns to the first.
+    point(mut s, ui.engine.EV_MOVE, 500.0, 560.0, 500000000)
+    assert s.folder == "" && s.drag.active && s.hits[s.drag.source].key == "id:x" && s.first == 0
+    cancel_drag(mut s)
+    assert s.folder == "folder:x" && s.first == 0 && s.hits.len() == 7
+}

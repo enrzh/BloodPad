@@ -127,6 +127,8 @@ priv fn resize_grid(mut s: Launcher, width: f32, height: f32, max_cols: u64, max
 }
 
 pub fn prepare_reopen(mut s: Launcher, visible: bool, width: f32, height: f32) {
+    // Ends first: an app pulled out of a folder leads back into it.
+    cancel_drag(mut s)
     // A reopen can follow Escape or Return within the same poll.
     s.closing = false
     s.request = false
@@ -486,17 +488,19 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
             if name_pointer(mut s, mut scene, ev) { scene.invalidate(); continue }
             if s.editing_order { flush_preferences(mut s) }
             if s.drag.pressed || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
+                let pulling = s.drag.from.len > 0
                 let captured = drag_event(mut s, ev, width, height, MacApps.ticks())
                 // Finish a drop before the next event can change the view
                 // or reuse the rollback state for another edit.
                 if s.editing_order { flush_preferences(mut s) }
                 if captured || s.dirty { scene.invalidate() }
-                if captured && old_folder != s.folder {
+                if captured && (old_folder != s.folder || (pulling && !s.drag.pressed)) {
                     // Start the zoom now, so a click in the same batch meets its guard.
                     step_flow(mut s, MacApps.ticks(), still)
                     load_icons(mut sh, mut s)
                     paint(mut sh, mut scene, mut s)
-                    if s.folder.len == 0 { ui.dispatch(mut scene, mut s, Action.Focus) }
+                    // Not while an app is still in the air: a change of focus could end the drag.
+                    if s.folder.len == 0 && !s.drag.pressed { ui.dispatch(mut scene, mut s, Action.Focus) }
                 }
                 if captured { sync_name(mut s, mut scene, old_naming); continue }
             }
