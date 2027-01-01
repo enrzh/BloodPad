@@ -27,6 +27,8 @@ priv fn desk(title: str) -> Desk {
     s.order.push(s.apps[3].key.clone())
     refilter(mut s)
     rest_flow(mut s)
+    // Opened with the keyboard, so the selection is already shown.
+    s.marked = true
     navigate(mut s, 13)
     s.flow.zoom = 1.0
     s.flow.open = 1.0
