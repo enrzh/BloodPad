@@ -1,0 +1,97 @@
+namespace bloodpad
+
+// Every preset, own sizes, and the limits of what can be set by hand. The default comes first.
+const ANCHOR_GRIDS: [(u64, u64); 10] = [(7, 5), (6, 4), (8, 5), (9, 6), (4, 3), (12, 8), (12, 3), (4, 8), (5, 6), (10, 7)]
+const ANCHOR_SCREENS: [(f32, f32); 9] = [(640.0, 480.0), (1000.0, 600.0), (1078.0, 790.0), (1280.0, 800.0), (1440.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (1080.0, 1920.0), (5120.0, 2880.0)]
+
+// Enough apps for two pages of every size, and a folder that has them as well.
+priv fn anchored(w: f32, h: f32, inside: bool) -> Launcher {
+    let s = launcher()
+    s.loading = false
+    s.refresh = false
+    s.refresh_button = true
+    s.flow.width = w
+    s.flow.height = h
+    let keys = std.Vec.new<str>()
+    for i in 0..240u64 {
+        let path = std.text.concat("/", count_text(i))
+        s.apps.push(app(path, path, path))
+        if i < 120 { keys.push(s.apps[i].key.clone()) }
+    }
+    s.groups.push(Folder { key: "folder:x", title: "X", members: move keys })
+    s.order.push("folder:x")
+    if inside { s.folder = "folder:x" }
+    fit_desktop(mut s, w, h)
+    refilter(mut s)
+    rest_flow(mut s)
+    s
+}
+
+priv fn level(a: f32, b: f32) -> bool { a - b < 0.02 && b - a < 0.02 }
+
+priv fn rect_drawn(scene: ui.Scene<Action>, id: ui.Id) -> ui.Rect {
+    let found = scene.rect_of(id)
+    assert found is .Some(_)
+    found ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+test "a grid size never moves the search field, the buttons, the page dots or the top of the grid" {
+    let content = ui.key("pad").child("content")
+    let header = content.child("header")
+    let fixed = [header, header.child("search"), header.child("search").child("query"), header.child("tools").child("reload"), header.child("tools").child("settings"), content.child("footer")]
+    for (w, h) in ANCHOR_SCREENS {
+        let s = anchored(w, h, false)
+        let scene = ui.Scene.open<Action>(8192, w, h)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        let before = std.Vec.new<ui.Rect>()
+        let top: f32 = 0.0
+        for (c, r) in ANCHOR_GRIDS {
+            choose_grid(mut s, c, r, !grid_preset(c, r))
+            rest_flow(mut s)
+            scene.invalidate()
+            let _ = scene.step(s, mut shell, ui.OutlineText {})
+            let grid = rect_drawn(scene, content.child("grid"))
+            let g = desktop_layout(s, w, h)
+            // Clicks and drags look for the tiles where they are drawn.
+            assert level(grid.y, g.margin + g.band) && level(grid.h, g.row * s.lines.to_f32())
+            let first = before.is_empty()
+            if first { top = grid.y }
+            assert level(grid.y, top)
+            for i in 0..fixed.len() {
+                let now = rect_drawn(scene, fixed[i])
+                if first { before.push(now); continue }
+                assert level(now.x, before[i].x) && level(now.y, before[i].y) && level(now.w, before[i].w) && level(now.h, before[i].h)
+            }
+            // The rows end above the page dots.
+            assert grid.y + grid.h <= rect_drawn(scene, content.child("footer")).y + 0.02
+        }
+    }
+}
+
+test "a grid size never moves the title or the top of an open folder" {
+    let sheet = ui.key("pad").child("sheet")
+    for (w, h) in ANCHOR_SCREENS {
+        let s = anchored(w, h, true)
+        let scene = ui.Scene.open<Action>(8192, w, h)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        let title: f32 = 0.0
+        let top: f32 = 0.0
+        for i in 0..ANCHOR_GRIDS.len() {
+            let (c, r) = ANCHOR_GRIDS[i]
+            choose_grid(mut s, c, r, !grid_preset(c, r))
+            rest_flow(mut s)
+            scene.invalidate()
+            let _ = scene.step(s, mut shell, ui.OutlineText {})
+            let name = rect_drawn(scene, name_id())
+            let tray = rect_drawn(scene, sheet.child("tray"))
+            let g = desktop_layout(s, w, h)
+            assert level(tray.y, g.margin + g.band - TRAY_PAD)
+            if i == 0 { title = name.y; top = tray.y }
+            assert level(name.y, title) && level(tray.y, top)
+        }
+    }
+}
