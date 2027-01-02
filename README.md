@@ -4,34 +4,31 @@
 
 BloodPad is written in Blood, with a thin Objective-C bridge to AppKit. No account, no telemetry, no background service: your layout stays on your Mac.
 
-![BloodPad showing the app grid with two folders](docs/screenshots/grid.png)
+![BloodPad showing the default 7 × 5 grid with two folders](docs/screenshots/grid.png)
 
 | Folders | Instant search |
 | --- | --- |
-| ![An open folder on a clear, frosted panel](docs/screenshots/folder.png) | ![Search results for "ma"](docs/screenshots/search.png) |
+| ![An open folder on a clear panel](docs/screenshots/folder.png) | ![Search results for "ma"](docs/screenshots/search.png) |
+| **Your grid size, here 9 × 6** | **Appearance settings** |
+| ![The same apps in a 9 × 6 grid](docs/screenshots/grid-9x6.png) | ![Appearance settings with grid size and title options](docs/screenshots/settings.png) |
 
-<sub>Real captures on a 1080p display, using a demo layout: the folder shows version 1.2.1, the grid and search show 1.1.0 with the German interface. App names follow your system language.</sub>
+<sub>Rendered by BloodPad's own Metal renderer at 1920 × 1080 points, with a demo layout of macOS system apps. The coloured background is BloodPad's built-in one; normally you see your own desktop, blurred. App names follow your system language.</sub>
 
 ## Features
 
 - **Instant search.** Just start typing. Results include apps inside folders and match both localized and English names.
 - **Folders.** Drop one app onto another to group them. Rename, reorder and page through folders in place.
+- **Your grid size.** Choose 6 × 4, 7 × 5, 8 × 5 or 9 × 6, or set 4–12 columns and 3–8 rows yourself. Only the rows and columns change; the search field, the buttons and the top of the grid stay where they are.
+- **Titles your way.** Hide app titles, or show them in 1 line, 2 lines or all lines.
+- **Concentric selection.** The selection frame follows the corners of the icon at an even distance. Every tile on the grid gets the same width, however long its name is, and open folders use matching corners.
 - **Drag and drop.** Arrange apps freely, within a page or across pages.
 - **Fluid paging.** Trackpad swipes, mouse wheel, page dots and arrow keys all work.
 - **Full keyboard control.** Find and open any app without touching the mouse.
 - **Hidden apps.** Right-click an app to keep it out of the grid and search.
 - **Optional global shortcut.** ⌃⌥B or ⌃⌥P, or ⌘Space in place of Spotlight. All off by default.
+- **Light and quick.** 43 MB of memory while hidden, and visible in 7 ms (median), measured with 1.1. See [Performance](#performance).
 - **English and German.** The interface is German if that is your first preferred language in macOS, and English otherwise.
 - **Native feel.** System icons, window material and context menus, with support for Reduce Motion.
-
-### New in 1.1.0
-
-- **43 MB of memory while hidden**, down from 68 MB.
-- **Visible in 7 ms** (median, 48 ms at most), down from 166 ms. The fade-in continues after that.
-- **Smarter icon cache** that is trimmed once a page or folder change comes to rest.
-- **Steadier dragging**: a folder keeps its small pictures while you drag it across pages.
-
-See [Performance](#performance) for how these were measured.
 
 ## Install
 
