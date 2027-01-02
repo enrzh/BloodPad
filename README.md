@@ -12,7 +12,7 @@ BloodPad is written in Blood, with a thin Objective-C bridge to AppKit. No accou
 | **Your grid size, here 9 × 6** | **Appearance settings** |
 | ![The same apps in a 9 × 6 grid](docs/screenshots/grid-9x6.png) | ![Appearance settings with grid size and title options](docs/screenshots/settings.png) |
 
-<sub>Rendered by BloodPad's own Metal renderer at 1920 × 1080 points, with a demo layout of macOS system apps. The settings are a 1720 × 968 pixel detail at 2x scale. The coloured background is BloodPad's built-in one; normally you see your own desktop, blurred. App names follow your system language.</sub>
+<sub>Rendered by BloodPad's own Metal renderer at 1920 × 1080 points, with a demo layout of macOS system apps. The settings are a 1720 × 1160 pixel detail at 2x scale. The coloured background is BloodPad's built-in one; normally you see your own desktop, blurred. App names follow your system language.</sub>
 
 ## Features
 
@@ -20,13 +20,14 @@ BloodPad is written in Blood, with a thin Objective-C bridge to AppKit. No accou
 - **Folders.** Drop one app onto another to group them. Rename, reorder and page through folders in place.
 - **Your grid size.** Choose 6 × 4, 7 × 5, 8 × 5 or 9 × 6, or set 4–12 columns and 3–8 rows yourself. Only the rows and columns change; the search field, the buttons and the top of the grid stay where they are.
 - **Titles your way.** Hide app titles, or show them in 1 line, 2 lines or all lines.
-- **Concentric selection.** The selection frame follows the corners of the icon at an even distance. Every tile on the grid gets the same width, however long its name is, and open folders use matching corners.
+- **Concentric selection.** A white selector frames the icon or folder at an even distance and follows its corners. It shows under the pointer and for the arrow keys, never covers the title, and never moves the grid.
 - **Drag and drop.** Arrange apps freely, within a page or across pages.
 - **Fluid paging.** Trackpad swipes, mouse wheel, page dots and arrow keys all work.
 - **Full keyboard control.** Find and open any app without touching the mouse.
 - **Hidden apps.** Right-click an app to keep it out of the grid and search.
 - **Optional global shortcut.** ⌃⌥B or ⌃⌥P, or ⌘Space in place of Spotlight. All off by default.
-- **Light and quick.** 43 MB of memory while hidden, and visible in 7 ms (median), measured with 1.1. See [Performance](#performance).
+- **Settings that look like macOS.** A frosted panel with a sidebar, grouped rows, switches and segmented controls. **Restore Defaults** resets the appearance page only.
+- **Light and quick.** A 3.9 MB app. 43 MB of memory while hidden, and visible in 7 ms (median), measured with 1.1. See [Performance](#performance).
 - **English and German.** The interface is German if that is your first preferred language in macOS, and English otherwise.
 - **Native feel.** System icons, window material and context menus, with support for Reduce Motion.
 
@@ -51,7 +52,7 @@ open .blood/build/BloodPad.app
 
 `bundle.sh` also needs Sparkle 2.11.2, which is not in this repository. Unpack [Sparkle-2.11.2.tar.xz](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.2) (SHA-256 `5bf1bedbee125ed4de7fa2499969976ba5bd8e2a5bd0c2e3a6ad8757178ac528`) anywhere and set `SPARKLE_DIR` to that folder. The default is `/Volumes/Predator/Developer/BloodPad/Sparkle/2.11.2`.
 
-`bundle.sh` builds offline, embeds Sparkle, creates the icon sets and signs the app ad hoc. It does not install, notarize or create a DMG.
+`bundle.sh` builds offline for size (`--opt s --lto full`), embeds Sparkle for Apple silicon in English and German, creates the icon set and signs the app ad hoc. It does not install, notarize or create a DMG.
 
 ## Using BloodPad
 
@@ -93,6 +94,19 @@ Measured on 1 January 2027 on a Mac mini (1080p, 1x scale, empty user folder, in
 
 Memory is the physical footprint. Version 1.0 appears without a transition, 1.1 fades in. Timings track window visibility and opacity, not the first frame on the display. Retina displays need more memory. Search has a tested limit of 50 ms (95th percentile, 500 apps).
 
+Size and work since 1.3.1, measured on 2 January 2027 on the same Mac (medians of 7 runs in turn, files already in the cache of macOS):
+
+| Metric | 1.3.1 | Now |
+| --- | --- | --- |
+| BloodPad.app, sum of all files | 9.38 MB | 3.94 MB |
+| Program, Sparkle | 1.80 MB, 2.29 MB | 1.52 MB, 0.99 MB |
+| ZIP of the app | 6.87 MB | 2.54 MB |
+| Scan the 57 apps in `/System/Applications` | 31 ms | 7 ms |
+| Draw and upload the 41 icons of a page | 32 ms | 12 ms |
+| Build one frame while paging | 0.07 ms | 0.08 ms |
+
+An open BloodPad asks the display for frames only while something moves. Blood 0.0.30 passes every check too, but its program is 5 % larger and no faster, so the project stays on 0.0.27.
+
 ## Development
 
 Run every check before you commit:
@@ -122,7 +136,7 @@ Project rules are in [LEITPLANKEN.md](LEITPLANKEN.md) and the original brief is 
 | `src/macos.blood` | Blood side of the native bridge |
 | `native/` | Objective-C bridge to public macOS APIs |
 
-- **Scanning.** BloodPad reads `/Applications`, `/System/Applications` and, if present, `~/Applications`. Each opening compares inode, modification time and size in the background and reads only new or changed bundles. The grid is never replaced while you drag, rename, swipe or launch. **Rescan** reads everything again.
+- **Scanning.** BloodPad reads `/Applications`, `/System/Applications` and, if present, `~/Applications`. Menu bar apps you installed are listed; background-only apps and the hidden helpers of macOS are not. Each opening compares inode, modification time and size in the background and reads only new or changed bundles. The grid is never replaced while you drag, rename, swipe or launch. **Rescan** reads everything again.
 - **Identity.** Apps are keyed by bundle ID, or by exact path if there is none. Of several copies, the lexicographically smallest path wins. An app without an ID gets a new key when it moves.
 - **Search.** Prefix matches come before partial matches. Common Latin accents are ignored; full Unicode normalization and locale-aware sorting are not implemented.
 - **Icon cache.** 6 MB at 1x and 24 MB at 2x. Visible icons are never evicted and may exceed the limit. Neighbouring pages load while idle. Hiding keeps only the first page, and the drawing surfaces are released half a second later.
