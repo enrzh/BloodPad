@@ -27,7 +27,7 @@ BloodPad is written in Blood, with a thin Objective-C bridge to AppKit. No accou
 - **Hidden apps.** Right-click an app to keep it out of the grid and search.
 - **Optional global shortcut.** ⌃⌥B or ⌃⌥P, or ⌘Space in place of Spotlight. All off by default.
 - **Settings that look like macOS.** A frosted panel with a sidebar, grouped rows, switches and segmented controls. **Restore Defaults** resets the appearance page only.
-- **Light and quick.** A 3.9 MB app. 43 MB of memory while hidden, and visible in 7 ms (median), measured with 1.1. See [Performance](#performance).
+- **Light and quick.** A 3.9 MB app. About 50 MB of memory while hidden, and next to no work while nothing moves. See [Performance](#performance).
 - **English and German.** The interface is German if that is your first preferred language in macOS, and English otherwise.
 - **Native feel.** System icons, window material and context menus, with support for Reduce Motion.
 
@@ -94,18 +94,23 @@ Measured on 1 January 2027 on a Mac mini (1080p, 1x scale, empty user folder, in
 
 Memory is the physical footprint. Version 1.0 appears without a transition, 1.1 fades in. Timings track window visibility and opacity, not the first frame on the display. Retina displays need more memory. Search has a tested limit of 50 ms (95th percentile, 500 apps).
 
-Size and work since 1.3.1, measured on 2 January 2027 on the same Mac (medians of 7 runs in turn, files already in the cache of macOS):
+Size and work since 1.3.1, measured on 2 January 2027 on the same Mac (medians of 3 to 9 runs in turn, files already in the cache of macOS):
 
 | Metric | 1.3.1 | Now |
 | --- | --- | --- |
 | BloodPad.app, sum of all files | 9.38 MB | 3.94 MB |
 | Program, Sparkle | 1.80 MB, 2.29 MB | 1.52 MB, 0.99 MB |
 | ZIP of the app | 6.87 MB | 2.54 MB |
+| Start until the window shows something | 143 ms | 129 ms |
+| Open again until the window shows something | 45 ms | 36 ms |
+| Processor while open and at rest | 5.2 % | 0.1 % |
+| Memory, visible after launch | 95 MB | 73 MB |
+| Memory, hidden | 46 MB | 53 MB |
 | Scan the 57 apps in `/System/Applications` | 31 ms | 7 ms |
 | Draw and upload the 41 icons of a page | 32 ms | 12 ms |
 | Build one frame while paging | 0.07 ms | 0.08 ms |
 
-An open BloodPad asks the display for frames only while something moves. Blood 0.0.30 passes every check too, but its program is 5 % larger and no faster, so the project stays on 0.0.27.
+An open BloodPad asks the display for frames only while something moves. Drawing on several threads leaves a few more megabytes of unused heap behind while it is hidden. Blood 0.0.30 passes every check too, but its program is 5 % larger and no faster, so the project stays on 0.0.27.
 
 ## Development
 
