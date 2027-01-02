@@ -11,6 +11,8 @@ pub struct DesktopLayout {
     wing: f32
     band: f32
     margin: f32
+    // What the rows leave free at the bottom of the area for them.
+    spare: f32
     field_height: f32
     // The visible shape of a picture, and how far the middle of a picture lies above the middle of its cell.
     body: f32
@@ -47,6 +49,9 @@ pub const MINI: f32 = 0.30
 /// No moving tile is seen closer than this to the sides of an open folder.
 pub const RIM_GAP: f32 = 6.0
 const ICON_MOST: f32 = 128.0
+const ROW_MOST: f32 = 184.0
+// The rows of the default grid size. The area they need at most is the one every size gets.
+const AREA_ROWS: f32 = 5.0
 const TITLE_GAP: f32 = 1.0
 // Cells reach this much past the area that takes clicks, at the sides and at the top and bottom.
 const CELL_SIDE: f32 = 4.0
@@ -78,7 +83,10 @@ priv fn framing(widest: f32, highest: f32, least: f32, titles: u32) -> Framing {
 pub fn desktop_layout(s: Launcher, w: f32, h: f32) -> DesktopLayout {
     let pitch = smaller(220.0, w * 0.84 / s.columns.to_f32())
     let band: f32 = 64.0
-    let row = smaller(184.0, (h - 2.0 * band) / s.lines.to_f32())
+    // Only the window decides where the area for the rows starts and ends, never the grid size. So the toolbar above
+    // and the page dots below stay where they are. Few rows start at its top and leave the rest free.
+    let area = smaller(ROW_MOST * AREA_ROWS, h - 2.0 * band)
+    let row = smaller(ROW_MOST, area / s.lines.to_f32())
     // The frame stays inside the area that takes the click.
     let widest = pitch - 2.0 * CELL_SIDE
     let highest = row - 2.0 * CELL_RIM
@@ -109,7 +117,7 @@ pub fn desktop_layout(s: Launcher, w: f32, h: f32) -> DesktopLayout {
     let body = f.icon * BODY
     let search = smaller(w - 200.0, if w < 640.0 { 220.0 } else { w * 0.35 })
     DesktopLayout { pitch: pitch, row: row, icon: f.icon, span: pitch * s.columns.to_f32(),
-        band: band, margin: (h - row * s.lines.to_f32()) * 0.5 - band, field_height: 36.0,
+        band: band, margin: (h - area) * 0.5 - band, spare: ui.nonneg_f32(area - row * s.lines.to_f32()), field_height: 36.0,
         search: search, wing: (w - search) * 0.5, body: body, lift: f.below * 0.5,
         titles: titles, label: f.wide - 2.0 * TITLE_INSET, top: (row - f.high) * 0.5,
         wide: f.wide, high: f.high, pad: f.pad, corner: concentric(body * ICON_CORNER, f.pad, f.wide, f.high) }
@@ -415,6 +423,7 @@ pub fn desktop(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId) {
     if inside {
         let page = Sheet { wide: v.width(), first: s.flow.under_first, pan: 0.0, live: false, rim: false }
         draw_grid(s, mut v, s.flow.under, page, g)
+        spare_room(mut v, g)
         v.col("footer", ui.Box { h: .Fixed(g.band), justify: .Center, align: .Center }) { mut v =>
             if pages_of(s, s.flow.under) > 1 { dots(s, mut v, s.flow.under, page) }
         }
@@ -422,7 +431,13 @@ pub fn desktop(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId) {
     }
     let page = Sheet { wide: v.width(), first: s.first, pan: s.flow.pan, live: true, rim: false }
     draw_grid(s, mut v, s.hits, page, g)
+    spare_room(mut v, g)
     footer(s, mut v, s.hits, page, g.band, hint)
+}
+
+// Keeps the column as high as the window, so that centring it never moves what is above.
+priv fn spare_room(mut v: ui.View<Action>, g: DesktopLayout) {
+    if g.spare > 0.0 { v.col("spare", ui.Box { h: .Fixed(g.spare) }) { mut _v => } }
 }
 
 priv fn footer(s: Launcher, mut v: ui.View<Action>, rows: [App], page: Sheet, band: f32, hint: ui.StyleId) {
@@ -469,5 +484,7 @@ pub fn folder_sheet(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId, near:
         if open { v.on_click(.Panel) }
         if open { footer(s, mut v, s.hits, page, g.band - TRAY_PAD, hint) }
         else { footer(s, mut v, s.flow.sheet, page, g.band - TRAY_PAD, hint) }
+        // The tray is as high as its rows, and its page dots follow right below.
+        spare_room(mut v, g)
     }
 }
