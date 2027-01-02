@@ -12,7 +12,7 @@ BloodPad is written in Blood, with a thin Objective-C bridge to AppKit. No accou
 | **Your grid size, here 9 × 6** | **Appearance settings** |
 | ![The same apps in a 9 × 6 grid](docs/screenshots/grid-9x6.png) | ![Appearance settings with grid size and title options](docs/screenshots/settings.png) |
 
-<sub>Rendered by BloodPad's own Metal renderer at 1920 × 1080 points, with a demo layout of macOS system apps. The coloured background is BloodPad's built-in one; normally you see your own desktop, blurred. App names follow your system language.</sub>
+<sub>Rendered by BloodPad's own Metal renderer at 1920 × 1080 points, with a demo layout of macOS system apps. The settings are a 1720 × 968 pixel detail at 2x scale. The coloured background is BloodPad's built-in one; normally you see your own desktop, blurred. App names follow your system language.</sub>
 
 ## Features
 
