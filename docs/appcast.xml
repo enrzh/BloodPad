@@ -6,6 +6,15 @@
     <description>BloodPad releases</description>
     <language>en</language>
     <item>
+      <title>BloodPad 1.3.2</title>
+      <pubDate>Sat, 02 Jan 2027 02:45:31 GMT</pubDate>
+      <link>https://github.com/enrzh/BloodPad/releases/tag/v1.3.2</link>
+      <description>&lt;p&gt;&lt;a href="https://github.com/enrzh/BloodPad/releases/tag/v1.3.2"&gt;What's new in BloodPad 1.3.2&lt;/a&gt;&lt;/p&gt;</description>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <enclosure url="https://github.com/enrzh/BloodPad/releases/download/v1.3.2/BloodPad-1.3.2-macOS.dmg" sparkle:version="1.3.2" sparkle:shortVersionString="1.3.2" length="3016295" type="application/octet-stream" sparkle:edSignature="8aDw0QjE5hnLxrYyMIxNhygn8GQmVqf+h+oAIZYs1csKy72ygfernzyK91vfhiz3xIH237pQNK2RTeXvKpl9CQ==" />
+    </item>
+    <item>
       <title>BloodPad 1.3.1</title>
       <pubDate>Fri, 01 Jan 2027 20:59:08 +0000</pubDate>
       <link>https://github.com/enrzh/BloodPad/releases/tag/v1.3.1</link>
