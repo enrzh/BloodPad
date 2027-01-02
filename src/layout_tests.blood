@@ -183,6 +183,17 @@ test "full size appearance settings with the grid size end inside the panel" {
     assert end.h == SETTINGS_ROW && end.y > last.y && end.y + end.h <= box.y + box.h
 }
 
+// Name, help and width of the control of a row in the settings. Rows with segments have a name of one line.
+priv fn row_words(row: str) -> (str, str, f32) {
+    if row == "command-space" { ("Spotlight (⌘Leertaste) ersetzen", "Beim Ausschalten bekommt Spotlight das Kürzel zurück.", 42.0) }
+    else if row == "scan" { ("App-Liste", "Sucht nach neuen und entfernten Apps.", 100.0) }
+    else if row == "quit" { ("BloodPad beenden", "Der Kurzbefehl ist danach nicht mehr aktiv.", 100.0) }
+    else if row == "titles" { ("App-Titel anzeigen", "", 42.0) }
+    else if row == "refresh" { ("Aktualisieren-Taste anzeigen", "", 42.0) }
+    else if row == "hide-settings" { ("Einstellungen-Taste ausblenden", "Weiter erreichbar mit ⌘, oder im Menü BloodPad.", 42.0) }
+    else { ("", "", 0.0) }
+}
+
 test "the settings keep one left and one right edge in every category" {
     for w: f32 in [320.0f32, 480.0, 640.0, 1440.0] {
         let scene = ui.Scene.open<Action>(2048, w, 900.0)
@@ -207,8 +218,14 @@ test "the settings keep one left and one right edge in every category" {
                 let .Some(group) = scene.rect_of(form.child(card)) else { assert false; return }
                 let .Some(line) = scene.rect_of(form.child(card).child(row)) else { assert false; return }
                 assert group.w == g.body && group.x == box.x + g.side + g.pad && line.x == group.x && line.w == group.w
-                // Only a narrow form makes a row higher, for a text that needs more lines.
-                assert line.h == SETTINGS_ROW || (g.width < SETTINGS_WIDE && line.h > SETTINGS_ROW)
+                // Exactly as high as its lines: 18 points for each of the name, 15 for each of the help and 1 between
+                // them, with 10 around, and never below 44.
+                let (name, help, control) = row_words(row)
+                let room = (g.body - 28.0 - 12.0 - control) * 13.0
+                let high: f32 = 10.0 + 18.0 * wrap_title(say(s, name), room / 13.0, ALL_LINES).len().to_f32()
+                if help.len > 0 { high += 1.0 + 15.0 * wrap_title(say(s, help), room / 11.0, ALL_LINES).len().to_f32() }
+                assert line.h == (if high > 44.0 { high } else { 44.0 })
+                if g.width == SETTINGS_WIDE { assert line.h == 44.0 }
                 // What is set stands at the right edge, at the same distance in every row.
                 for control in ["switch", "change", "segments", "presets"] {
                     if row == "titles" && control == "segments" { continue }
