@@ -179,3 +179,21 @@ test "a resting pad asks for no frames, and everything that moves does" {
     rest_flow(mut s)
     assert !in_motion(s)
 }
+
+test "behind the settings no tile lights up" {
+    let s = shelf(1440.0, 900.0, (true, 1), (7, 5), false)
+    switch_page(mut s, 1)
+    let scene = ui.Scene.open<Action>(4096, 1440.0, 900.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    for (x, y) in [(4.0f32, 896.0f32), (720.0, 450.0), (300.0, 200.0)] {
+        scene.input(mut s, .Move { x: x, y: y })
+        let _ = scene.step(s, mut shell, ui.OutlineText {})
+        for k in 0..3u64 {
+            let style = look_of(scene, cell_of(s, k).child("frame").child("art"))
+            assert style.hover_bg is .None && alpha(style.bg) == 0.0
+        }
+    }
+}

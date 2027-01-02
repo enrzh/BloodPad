@@ -5,7 +5,7 @@ namespace bloodpad
 // change of the system language never leaves the two languages mixed.
 
 /// A text that ends with a space stands in front of a name, number or date.
-pub const PHRASES: [(str, str); 80] = [
+pub const PHRASES: [(str, str); 83] = [
     // Status
     ("Einstellungen beschädigt oder unlesbar. Datei bleibt unverändert.", "Settings are damaged or unreadable. The file was left unchanged."),
     ("Einstellungen konnten nicht gespeichert werden.", "Settings could not be saved."),
@@ -52,6 +52,9 @@ pub const PHRASES: [(str, str); 80] = [
     ("Der Kurzbefehl ist danach nicht mehr aktiv.", "The shortcut will no longer work."),
     ("Beenden", "Quit"),
     ("App-Symbol", "App Icon"),
+    ("Raster & Titel", "Grid & Titles"),
+    ("Symbolleiste", "Toolbar"),
+    ("Standard wiederherstellen", "Restore Defaults"),
     ("Gilt im Dock und im Programmumschalter, solange BloodPad läuft.", "Used in the Dock and app switcher while BloodPad is running."),
     ("Bubbly Rot", "Bubbly Red"),
     ("Bubbly Bunt", "Bubbly Colorful"),

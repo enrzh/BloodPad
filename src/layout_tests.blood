@@ -106,7 +106,7 @@ test "settings leave room for compact controls and bound empty space" {
         for h: f32 in [300.0f32, 360.0, 480.0, 900.0] {
             let g = settings_layout(w, h)
             assert g.body >= 216.0
-            assert g.height <= 440.0 && g.height < h
+            assert g.height <= 540.0 && g.height < h
             assert SETTINGS_HEAD + g.rows.to_f32() * SETTINGS_ROW + SETTINGS_NOTE + g.pad <= g.height
         }
     }
@@ -119,7 +119,7 @@ test "toolbar and sidebar categories fit in small windows" {
             let g = settings_layout(w, h)
             // The form scrolls. Heading, warning and two rows always stay visible.
             assert SETTINGS_HEAD + SETTINGS_NOTE + 2.0 * SETTINGS_ROW <= g.height
-            assert 24.0 + 4.0 * 32.0 + 3.0 * 2.0 <= g.height
+            assert 2.0 * 8.0 + 14.0 + 28.0 + 4.0 * 32.0 + 4.0 * 2.0 <= g.height
             let d = desktop_layout(s, w, h)
             assert d.wing >= 2.0 * 34.0 + 8.0 + 24.0 && d.search > 54.0
         }
@@ -128,12 +128,12 @@ test "toolbar and sidebar categories fit in small windows" {
 
 test "full size settings show general and appearance without scrolling" {
     let g = settings_layout(1440.0, 900.0)
-    assert g.width == 700.0 && g.height == 440.0 && !g.compact && g.rows == 7
-    let gaps: f32 = 4.0 * 4.0
-    let general = 22.0 + 3.0 * SETTINGS_ROW + 2.0 + 36.0 + 2.0 * SETTINGS_ROW + 1.0 + gaps
-    let appearance = 22.0 + 76.0 + 46.0 + 36.0 + 3.0 * SETTINGS_ROW + 2.0 + gaps
+    assert g.width == 720.0 && g.height == 540.0 && !g.compact && g.rows == 9
+    let general = 2.0 * SETTINGS_SECTION + 3.0 * SETTINGS_ROW + 2.0 + 19.0 + 2.0 * SETTINGS_ROW + 1.0 + 4.0 * SETTINGS_GAP
+    // The steppers of an own size have room as well.
+    let appearance = 3.0 * SETTINGS_SECTION + 76.0 + 46.0 + 19.0 + 5.0 * SETTINGS_ROW + 2.0 + 6.0 * SETTINGS_GAP
     assert SETTINGS_HEAD + SETTINGS_NOTE + general <= g.height
-    assert SETTINGS_HEAD + SETTINGS_NOTE + appearance <= g.height
+    assert SETTINGS_HEAD + appearance <= g.height && SETTINGS_HEAD + SETTINGS_NOTE + appearance - SETTINGS_ROW <= g.height
 }
 
 test "context menu choices open, hide or dismiss" {
@@ -158,7 +158,7 @@ test "context menu choices open, hide or dismiss" {
     assert !s.request
 }
 
-// The row with the grid size made the category longer: a warning or the steppers of an own size let it scroll.
+// Only a warning together with the steppers of an own size lets this category scroll.
 test "full size appearance settings with the grid size end inside the panel" {
     let scene = ui.Scene.open<Action>(2048, 1440.0, 900.0)
     defer scene.close()
@@ -171,12 +171,78 @@ test "full size appearance settings with the grid size end inside the panel" {
     let panel = ui.key("pad").child("overlay").child("settings")
     let form = panel.child("body").child(page_title(5))
     let .Some(box) = scene.rect_of(panel) else { assert false; return }
-    let .Some(last) = scene.rect_of(form.child("grid-group").child("hide-settings")) else { assert false; return }
-    assert box.h == 440.0 && last.h == SETTINGS_ROW && last.y + last.h <= box.y + box.h
+    let .Some(last) = scene.rect_of(form.child("button-group").child("hide-settings")) else { assert false; return }
+    assert box.h == SETTINGS_HIGH && last.h == SETTINGS_ROW && last.y + last.h <= box.y + box.h
     s.grid_custom = true
     scene.invalidate()
     let _ = scene.step(s, mut shell, ui.OutlineText {})
-    // The steppers and the titles are seen without scrolling.
+    // With the steppers the last row is still seen without scrolling.
     let .Some(titles) = scene.rect_of(form.child("grid-group").child("titles")) else { assert false; return }
     assert titles.y + titles.h <= box.y + box.h
+    let .Some(end) = scene.rect_of(form.child("button-group").child("hide-settings")) else { assert false; return }
+    assert end.h == SETTINGS_ROW && end.y > last.y && end.y + end.h <= box.y + box.h
+}
+
+test "the settings keep one left and one right edge in every category" {
+    for w: f32 in [320.0f32, 480.0, 640.0, 1440.0] {
+        let scene = ui.Scene.open<Action>(2048, w, 900.0)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        let s = launcher()
+        s.loading = false
+        s.grid_custom = true
+        let g = settings_layout(w, 900.0)
+        for (page, rows) in [(1u32, [("key-group", "keys"), ("key-group", "command-space"), ("app-group", "scan"), ("app-group", "quit")]), (5, [("grid-group", "grid-size"), ("grid-group", "titles"), ("button-group", "refresh"), ("button-group", "hide-settings")])] {
+            switch_page(mut s, page)
+            scene.invalidate()
+            let _ = scene.step(s, mut shell, ui.OutlineText {})
+            let panel = ui.key("pad").child("overlay").child("settings")
+            let form = panel.child("body").child(page_title(page))
+            let .Some(box) = scene.rect_of(panel) else { assert false; return }
+            // The sidebar floats at the same distance from three sides.
+            let .Some(glass) = scene.rect_of(panel.child("sidebar").child("glass")) else { assert false; return }
+            assert glass.x - box.x == glass.y - box.y && box.y + box.h - glass.y - glass.h == glass.y - box.y
+            for (card, row) in rows {
+                let .Some(group) = scene.rect_of(form.child(card)) else { assert false; return }
+                let .Some(line) = scene.rect_of(form.child(card).child(row)) else { assert false; return }
+                assert group.w == g.body && group.x == box.x + g.side + g.pad && line.x == group.x && line.w == group.w && line.h == SETTINGS_ROW
+                // What is set stands at the right edge, at the same distance in every row.
+                for control in ["switch", "change", "segments", "presets"] {
+                    if row == "titles" && control == "segments" { continue }
+                    if scene.rect_of(form.child(card).child(row).child(control)) is .Some(c) {
+                        if row != "keys" || g.body >= 300.0 { assert group.x + group.w - c.x - c.w == 14.0 }
+                        assert c.y + c.h * 0.5 == line.y + line.h * 0.5
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "restoring the defaults touches the appearance page alone" {
+    let scene = ui.Scene.open<Action>(1024, 1440.0, 900.0)
+    defer scene.close()
+    let s = launcher()
+    publish(mut s, [app("a", "/A.app", "Alpha"), app("b", "/B.app", "Beta")], false)
+    s.flow.width = 1440.0
+    s.flow.height = 900.0
+    s.groups.push(Folder { key: "folder:x", title: "X", members: std.Vec.new<str>() })
+    s.hidden.push(app("b", "/B.app", "Beta"))
+    s.hotkey = 2
+    s.command_space = true
+    s.daily = true
+    assert !looks_changed(s)
+    for step in 0..7u64 {
+        let msg: Action = if step == 0 { .ToggleTitles } else if step == 1 { .TitleLines { count: 2 } } else if step == 2 { .GridSize { columns: 9, rows: 6 } }
+            else if step == 3 { .GridCustom } else if step == 4 { .ToggleRefresh } else if step == 5 { .ToggleSettingsButton } else { .Icon { style: 3 } }
+        ui.dispatch(mut scene, mut s, msg)
+        assert looks_changed(s)
+        s.save = false
+        s.dirty = false
+        s.apply_icon = false
+        ui.dispatch(mut scene, mut s, Action.ResetLooks)
+        assert !looks_changed(s) && s.save && s.dirty && s.apply_icon == (step == 6) && s.columns == 7 && s.lines == 5
+        assert s.hotkey == 2 && s.command_space && s.daily && s.groups.len() == 1 && s.hidden.len() == 1
+    }
 }

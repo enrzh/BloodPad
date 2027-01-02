@@ -244,7 +244,8 @@ priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, item: u64, page: She
                     radius: g.selector_corner, squircle: true, border_w: if glow > 0.0 { 2.0 } else if active { 1.0 } else { 0.0 },
                     border: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.95 * glow } else { SELECTOR_RIM })),
                     bg: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.46 * glow } else { selector_fill(active, false) })),
-                    hover_bg: if page.live && !s.drag.active { .Some(over) } else { .None },
+                    // Under the settings no tile is clickable, and the hover of the pad itself would light them all.
+                    hover_bg: if page.live && !s.drag.active && s.page == 0 { .Some(over) } else { .None },
                     inherit_hover: true })
                 v.col("art", ui.Box { w: .Fixed(g.selector), h: .Fixed(g.selector), style: press }) { mut v =>
                     tile_image(s, mut v, row, g.icon)

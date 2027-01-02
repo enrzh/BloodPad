@@ -1,7 +1,7 @@
 namespace bloodpad
 
-/// One 700 × 440 panel: categories left, grouped form right. Small windows
-/// reduce the sidebar to its symbols and scroll the form.
+/// One 720 × 540 panel like the System Settings of macOS: a floating sidebar left, grouped rows right. Small
+/// windows reduce the sidebar to its symbols and scroll the form.
 pub struct SettingsLayout {
     width: f32
     height: f32
@@ -12,15 +12,25 @@ pub struct SettingsLayout {
     compact: bool
 }
 
+pub const SETTINGS_WIDE: f32 = 720.0
+pub const SETTINGS_HIGH: f32 = 540.0
 pub const SETTINGS_HEAD: f32 = 52.0
 pub const SETTINGS_NOTE: f32 = 36.0
 pub const SETTINGS_ROW: f32 = 44.0
+/// Header of a group, and the room between two groups.
+pub const SETTINGS_SECTION: f32 = 26.0
+pub const SETTINGS_GAP: f32 = 4.0
+/// The corners of the panel. The sidebar floats in it at this distance, with the same centre.
+const PANEL_CORNER: f32 = 22.0
+const SIDEBAR_GAP: f32 = 8.0
+// Controls of one row stand one below the other, this far from the rim of their group.
+const ROW_PAD: f32 = 14.0
 
 pub fn settings_layout(w: f32, h: f32) -> SettingsLayout {
-    let width = smaller(700.0, w - 24.0)
-    let height = smaller(440.0, h - 24.0)
+    let width = smaller(SETTINGS_WIDE, w - 24.0)
+    let height = smaller(SETTINGS_HIGH, h - 24.0)
     let compact = width < 600.0
-    let side: f32 = if compact { 52.0 } else { 200.0 }
+    let side: f32 = if compact { 52.0 } else { 208.0 }
     let pad: f32 = if compact { 12.0 } else { 20.0 }
     // Exactly the rows drawn by hidden_rows, also used by arrow keys and scrolling.
     let rows = std.num.max(1u64, ((height - SETTINGS_HEAD - SETTINGS_NOTE - pad) / SETTINGS_ROW).to_u64())
@@ -40,7 +50,13 @@ pub fn icon_label(style: u32) -> str {
     else if style == 2 { "Solid Rot" } else { "Solid Bunt" }
 }
 
-priv struct Inks { title: ui.StyleId, section: ui.StyleId, body: ui.StyleId, detail: ui.StyleId, centre: ui.StyleId, count: ui.StyleId }
+priv struct Inks { title: ui.StyleId, section: ui.StyleId, body: ui.StyleId, detail: ui.StyleId, centre: ui.StyleId, count: ui.StyleId, hero: ui.StyleId, faint: ui.StyleId }
+
+// Blending is linear, so these whites look about three times as strong as their numbers.
+const HAIRLINE: f32 = 0.055
+const CARD: f32 = 0.030
+const WELL: f32 = 0.060
+const BUTTON: f32 = 0.110
 
 priv fn white(alpha: f32) -> ui.Color { ui.Color.srgb(255, 255, 255, alpha) }
 
@@ -52,15 +68,15 @@ priv fn system_color(s: Launcher, offset: u64, fallback: ui.Color) -> ui.Color {
 priv fn accent(s: Launcher) -> ui.Color { system_color(s, 6, ui.Color.srgb(10, 132, 255, 1.0)) }
 
 priv fn divider(mut v: ui.View<Action>, id: str) {
-    let line = v.style(ui.Style { bg: .Some(ui.Color.srgb(60, 60, 63, 1.0)) })
-    v.row(id, ui.Box { h: .Fixed(1.0) }.with_pad_xy(12.0, 0.0)) { mut v =>
+    let line = v.style(ui.Style { bg: .Some(white(HAIRLINE)) })
+    v.row(id, ui.Box { h: .Fixed(1.0) }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
         v.col("line", ui.Box { h: .Fixed(1.0), style: line }) { mut _v => }
     }
 }
 
 priv fn push_button(mut v: ui.View<Action>, id: str, text: str, width: f32, action: Action) {
-    let bg = v.style(ui.Style { radius: 6.0, bg: .Some(ui.Color.srgb(92, 92, 96, 1.0)), pressed_bg: .Some(ui.Color.srgb(128, 128, 132, 1.0)) })
-    let ink = v.style(ui.Style { color: .Some(white(0.92)), font: ui.Font { size_pt: 13.0, align: .Center } })
+    let bg = v.style(ui.Style { corners: .Capsule, bg: .Some(white(BUTTON)), hover_bg: .Some(white(0.15)), pressed_bg: .Some(white(0.24)) })
+    let ink = v.style(ui.Style { color: .Some(white(0.94)), font: ui.Font { size_pt: 13.0, align: .Center } })
     v.row(id, ui.Box { w: .Fixed(width), h: .Fixed(24.0), align: .Center, justify: .Center, style: bg }) { mut v =>
         v.text_box("value", text, .Fixed(width), .Fixed(18.0), ink)
     }
@@ -70,13 +86,14 @@ priv fn push_button(mut v: ui.View<Action>, id: str, text: str, width: f32, acti
 
 priv fn toggle(s: Launcher, mut v: ui.View<Action>, active: bool) {
     let track = v.style(ui.Style { corners: .Capsule, animate: true,
-        bg: .Some(if active { accent(s) } else { white(0.22) }) })
+        bg: .Some(if active { accent(s) } else { white(0.14) }) })
     let thumb = v.style(ui.Style { corners: .Capsule, animate: true, bg: .Some(white(1.0)),
         shadow_blur: 2.0, shadow_dy: 0.5, shadow_alpha: 0.24 })
-    let inset = ui.Insets { left: if active { 18.0 } else { 2.0 }, right: if active { 2.0 } else { 18.0 },
+    // A long thumb in a flat track, as macOS has drawn its switches since version 26.
+    let inset = ui.Insets { left: if active { 16.0 } else { 2.0 }, right: if active { 2.0 } else { 16.0 },
         top: 2.0, bottom: 2.0, specified: true }
-    v.row("switch", ui.Box { w: .Fixed(38.0), h: .Fixed(22.0), pad: inset, style: track }) { mut v =>
-        v.col("thumb", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: thumb }) { mut _v => }
+    v.row("switch", ui.Box { w: .Fixed(42.0), h: .Fixed(22.0), pad: inset, style: track }) { mut v =>
+        v.col("thumb", ui.Box { w: .Fixed(24.0), h: .Fixed(18.0), style: thumb }) { mut _v => }
     }
 }
 
@@ -88,7 +105,7 @@ priv fn labels(mut v: ui.View<Action>, name: str, help: str, inks: Inks) {
 }
 
 priv fn switch_row(s: Launcher, mut v: ui.View<Action>, id: str, name: str, help: str, active: bool, action: Action, inks: Inks) {
-    v.row(id, ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
+    v.row(id, ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
         labels(mut v, name, help, inks)
         toggle(s, mut v, active)
     }
@@ -98,15 +115,15 @@ priv fn switch_row(s: Launcher, mut v: ui.View<Action>, id: str, name: str, help
 }
 
 priv fn button_row(mut v: ui.View<Action>, id: str, name: str, help: str, text: str, width: f32, action: Action, inks: Inks) {
-    v.row(id, ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
+    v.row(id, ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
         labels(mut v, name, help, inks)
         push_button(mut v, "change", text, width, action)
     }
 }
 
 priv fn segment(mut v: ui.View<Action>, id: str, text: str, active: bool, width: f32, action: Action) {
-    let bg = v.style(ui.Style { radius: 5.0, bg: .Some(white(if active { 0.16 } else { 0.0 })),
-        pressed_bg: .Some(white(if active { 0.24 } else { 0.06 })) })
+    let bg = v.style(ui.Style { corners: .Capsule, bg: .Some(white(if active { 0.20 } else { 0.0 })), hover_bg: .Some(white(if active { 0.20 } else { 0.05 })),
+        pressed_bg: .Some(white(if active { 0.26 } else { 0.09 })) })
     let ink = v.style(ui.Style { color: .Some(white(0.92)),
         font: ui.Font { size_pt: 13.0, align: .Center, face: if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR } } })
     v.row(id, ui.Box { w: .Fixed(width), h: .Fixed(20.0), align: .Center, justify: .Center, style: bg }) { mut v =>
@@ -118,8 +135,8 @@ priv fn segment(mut v: ui.View<Action>, id: str, text: str, active: bool, width:
 }
 
 priv fn shortcut_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: Inks) {
-    let well = v.style(ui.Style { radius: 7.0, bg: .Some(ui.Color.srgb(62, 62, 66, 1.0)) })
-    v.row("keys", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
+    let well = v.style(ui.Style { corners: .Capsule, bg: .Some(white(WELL)) })
+    v.row("keys", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
         if g.body >= 300.0 { labels(mut v, say(s, "BloodPad öffnen"), "", inks) }
         v.row("segments", ui.Box { w: .Fixed(172.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: well }) { mut v =>
             segment(mut v, "none", say(s, "Aus"), s.hotkey == 0, 56.0, .Shortcut { choice: 0 })
@@ -133,7 +150,7 @@ priv fn shortcut_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, ink
 // A narrow form puts the lines below.
 priv fn title_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: Inks) {
     let beside = g.body >= 400.0
-    v.row("titles", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
+    v.row("titles", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
         labels(mut v, say(s, "App-Titel anzeigen"), "", inks)
         if beside && s.show_titles { title_choices(s, mut v, 74.0) }
         toggle(s, mut v, s.show_titles)
@@ -149,7 +166,7 @@ priv fn title_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: 
 }
 
 priv fn title_choices(s: Launcher, mut v: ui.View<Action>, width: f32) {
-    let well = v.style(ui.Style { radius: 7.0, bg: .Some(ui.Color.srgb(62, 62, 66, 1.0)) })
+    let well = v.style(ui.Style { corners: .Capsule, bg: .Some(white(WELL)) })
     v.row("segments", ui.Box { w: .Fixed(width * 3.0 + 4.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: well }) { mut v =>
         segment(mut v, "one", say(s, "1 Zeile"), s.title_lines == 1, width, .TitleLines { count: 1 })
         segment(mut v, "two", say(s, "2 Zeilen"), s.title_lines == 2, width, .TitleLines { count: 2 })
@@ -160,7 +177,7 @@ priv fn title_choices(s: Launcher, mut v: ui.View<Action>, width: f32) {
 // Presets, and below them the numbers of an own size. A narrow form gives each of the three its own row.
 priv fn grid_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: Inks) {
     let beside = g.body >= 400.0
-    v.row("grid-size", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
+    v.row("grid-size", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
         labels(mut v, say(s, "Rastergröße"), "", inks)
         if beside { grid_choices(s, mut v, 56.0, 68.0) }
     }
@@ -171,21 +188,21 @@ priv fn grid_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: I
     }
     if !s.grid_custom { return }
     if beside {
-        v.row("own", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, justify: .End, gap: 24.0 }.with_pad_xy(12.0, 0.0)) { mut v =>
+        v.row("own", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, justify: .End, gap: 24.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
             grid_stepper(s, mut v, true, 168.0, inks)
             grid_stepper(s, mut v, false, 168.0, inks)
         }
     } else {
         for i in 0..2u64 {
-            v.row_ix(i, ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(12.0, 0.0)) { mut v =>
-                grid_stepper(s, mut v, i == 0, g.body - 24.0, inks)
+            v.row_ix(i, ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
+                grid_stepper(s, mut v, i == 0, g.body - 2.0 * ROW_PAD, inks)
             }
         }
     }
 }
 
 priv fn grid_choices(s: Launcher, mut v: ui.View<Action>, width: f32, last: f32) {
-    let well = v.style(ui.Style { radius: 7.0, bg: .Some(ui.Color.srgb(62, 62, 66, 1.0)) })
+    let well = v.style(ui.Style { corners: .Capsule, bg: .Some(white(WELL)) })
     v.row("presets", ui.Box { w: .Fixed(width * 4.0 + last + 4.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: well }) { mut v =>
         for (c, r) in GRID_PRESETS {
             let name = std.text.concat(std.text.concat(count_text(c), if width < 50.0 { "×" } else { " × " }), count_text(r))
@@ -206,8 +223,8 @@ priv fn grid_stepper(s: Launcher, mut v: ui.View<Action>, across: bool, width: f
             if more { v.text_box("count", count_text(n), .Fixed(28.0), .Fixed(18.0), inks.count) }
             let free = if more { n < high } else { n > low }
             let next = if !free { n } else if more { n + 1 } else { n - 1 }
-            let bg = v.style(ui.Style { radius: 6.0, opacity: if free { 1.0 } else { 0.4 }, bg: .Some(ui.Color.srgb(92, 92, 96, 1.0)),
-                pressed_bg: .Some(ui.Color.srgb(128, 128, 132, 1.0)) })
+            let bg = v.style(ui.Style { corners: .Capsule, opacity: if free { 1.0 } else { 0.4 }, bg: .Some(white(BUTTON)),
+                hover_bg: .Some(white(if free { 0.15 } else { BUTTON })), pressed_bg: .Some(white(if free { 0.24 } else { BUTTON })) })
             v.row_ix(i, ui.Box { w: .Fixed(28.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: bg }) { mut v =>
                 v.text_box("sign", if more { "+" } else { "−" }, .Fixed(28.0), .Fixed(18.0), inks.count)
             }
@@ -236,8 +253,8 @@ priv fn icon_choices(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, ink
             let style = i.to_u32()
             let active = icon_style(s) == style
             let frame = v.style(ui.Style { radius: 12.0, border_w: 2.0,
-                border: .Some(if active { accent(s) } else { white(0.0) }),
-                bg: .Some(white(if active { 0.03 } else { 0.0 })), pressed_bg: .Some(white(0.14)) })
+                border: .Some(if active { accent(s) } else { white(0.0) }), squircle: true,
+                bg: .Some(white(if active { 0.04 } else { 0.0 })), hover_bg: .Some(white(0.04)), pressed_bg: .Some(white(0.10)) })
             v.col_ix(i, ui.Box { w: .Fixed(cell), h: .Fixed(size + 32.0), align: .Center, justify: .Center, gap: 2.0, style: frame }) { mut v =>
                 if i < s.badges.len() && !s.badges[i].is_none() { v.image("icon", ui.Size.new(size, size), s.badges[i]) }
                 else { missing_app(s, mut v, size) }
@@ -251,13 +268,13 @@ priv fn icon_choices(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, ink
 }
 
 priv fn hidden_rows(s: Launcher, mut v: ui.View<Action>, inks: Inks) {
-    let selected = v.style(ui.Style { radius: 8.0, bg: .Some(ui.Color.srgb(62, 62, 66, 1.0)) })
+    let selected = v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(white(WELL)) })
     let plain = v.style(ui.Style { radius: 8.0 })
     let end = std.num.min(s.hits.len(), s.first + s.lines)
     for i in s.first..end {
         let image = cached_icon(s, s.hits[i].path, icon_side(28.0, s.flow.scale))
         v.row_ix(i, ui.Box { h: .Fixed(SETTINGS_ROW), gap: 10.0, align: .Center,
-            style: if i == s.selected { selected } else { plain } }.with_pad_xy(12.0, 0.0)) { mut v =>
+            style: if i == s.selected { selected } else { plain } }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
             if !image.is_none() { v.image("icon", ui.Size.new(28.0, 28.0), image) }
             else { missing_app(s, mut v, 28.0) }
             v.text_box("app", s.hits[i].name, .Fill, .Fixed(18.0), inks.body)
@@ -270,48 +287,58 @@ priv fn hidden_rows(s: Launcher, mut v: ui.View<Action>, inks: Inks) {
 }
 
 priv fn section(mut v: ui.View<Action>, id: str, name: str, inks: Inks) {
-    v.row(id, ui.Box { h: .Fixed(22.0), align: .Center }.with_pad_xy(12.0, 0.0)) { mut v =>
+    v.row(id, ui.Box { h: .Fixed(SETTINGS_SECTION), align: .Center }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
         v.text_box("name", name, .Fill, .Fixed(18.0), inks.section)
     }
 }
 
 priv fn note(mut v: ui.View<Action>, id: str, text: str, inks: Inks) {
-    v.row(id, ui.Box { h: .Hug }.with_pad_xy(12.0, 2.0)) { mut v =>
+    v.row(id, ui.Box { h: .Hug }.with_pad_xy(ROW_PAD, 2.0)) { mut v =>
         v.text_box("text", text, .Fill, .Fixed(32.0), inks.detail)
     }
+}
+
+// A single line below a group that says what the group is for.
+priv fn caption(mut v: ui.View<Action>, id: str, text: str, inks: Inks) {
+    v.row(id, ui.Box { h: .Hug }.with_pad_xy(ROW_PAD, 2.0)) { mut v => v.text_box("text", text, .Fill, .Fixed(15.0), inks.detail) }
 }
 
 priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.StyleId, inks: Inks) {
     if s.page == 5 {
         section(mut v, "icon-title", say(s, "App-Symbol"), inks)
         v.col("icon-group", ui.Box { style: group }) { mut v => icon_choices(s, mut v, g, inks) }
-        note(mut v, "icon-note", say(s, "Gilt im Dock und im Programmumschalter, solange BloodPad läuft."), inks)
+        caption(mut v, "icon-note", say(s, "Gilt im Dock und im Programmumschalter, solange BloodPad läuft."), inks)
+        section(mut v, "grid-title", say(s, "Raster & Titel"), inks)
         v.col("grid-group", ui.Box { style: group }) { mut v =>
             grid_row(s, mut v, g, inks)
             divider(mut v, "after-size")
             title_row(s, mut v, g, inks)
-            divider(mut v, "after-titles")
+        }
+        section(mut v, "button-title", say(s, "Symbolleiste"), inks)
+        v.col("button-group", ui.Box { style: group }) { mut v =>
             switch_row(s, mut v, "refresh", say(s, "Aktualisieren-Taste anzeigen"), "", s.refresh_button, .ToggleRefresh, inks)
             divider(mut v, "after-refresh")
             switch_row(s, mut v, "hide-settings", say(s, "Einstellungen-Taste ausblenden"), say(s, "Weiter erreichbar mit ⌘, oder im Menü BloodPad."), s.hide_settings_button, .ToggleSettingsButton, inks)
         }
     } else if s.page == 3 {
-        v.row("identity", ui.Box { h: .Fixed(72.0), align: .Center, gap: 12.0 }.with_pad_xy(4.0, 0.0)) { mut v =>
+        v.col("identity", ui.Box { h: .Fixed(136.0), align: .Center, justify: .Center, gap: 2.0 }) { mut v =>
             let i = icon_style(s).to_u64()
-            if i < s.badges.len() && !s.badges[i].is_none() { v.image("icon", ui.Size.new(64.0, 64.0), s.badges[i]) }
-            labels(mut v, "BloodPad", std.text.concat("Version ", s.version), inks)
+            if i < s.badges.len() && !s.badges[i].is_none() { v.image("icon", ui.Size.new(84.0, 84.0), s.badges[i]) }
+            v.text_box("name", "BloodPad", .Fill, .Fixed(24.0), inks.hero)
+            v.text_box("version", std.text.concat("Version ", s.version), .Fill, .Fixed(16.0), inks.faint)
         }
+        section(mut v, "update-title", "Updates", inks)
         v.col("update-group", ui.Box { style: group }) { mut v =>
             switch_row(s, mut v, "daily", say(s, "Täglich nach Updates suchen"), "", s.daily, .Automatic, inks)
             divider(mut v, "after-daily")
             let result: str = if s.checking { say(s, "Prüfung läuft …") } else { say(s, s.result) }
-            if s.checking { v.row("check", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(12.0, 0.0)) { mut v => labels(mut v, say(s, "Softwareupdate"), result, inks) } }
+            if s.checking { v.row("check", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(ROW_PAD, 0.0)) { mut v => labels(mut v, say(s, "Softwareupdate"), result, inks) } }
             else if s.newer { button_row(mut v, "release", say(s, "Softwareupdate"), result, say(s, "Öffnen …"), 88.0, .Release, inks) }
             else { button_row(mut v, "check", say(s, "Softwareupdate"), result, say(s, "Jetzt prüfen"), 100.0, .Check, inks) }
         }
         note(mut v, "stamp", say(s, if s.last > 0 { std.text.concat("Letzte Prüfung: ", s.stamp) } else { "Noch nicht geprüft" }), inks)
         if s.newer && s.notes.len > 0 {
-            v.row("notes", ui.Box { h: .Hug }.with_pad_xy(12.0, 2.0)) { mut v =>
+            v.row("notes", ui.Box { h: .Hug }.with_pad_xy(ROW_PAD, 2.0)) { mut v =>
                 v.text_box("text", s.notes, .Fill, .Fixed(64.0), inks.detail)
             }
         }
@@ -326,9 +353,10 @@ priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.S
                 button_row(mut v, "keyboard", say(s, "Kurzbefehle von macOS"), say(s, space_text(s.space_problem)), say(s, "Öffnen …"), 88.0, .KeyboardSettings, inks)
             }
         }
-        note(mut v, "key-note", say(s, "Öffnet BloodPad aus jeder App."), inks)
+        caption(mut v, "key-note", say(s, "Öffnet BloodPad aus jeder App."), inks)
+        section(mut v, "app-title", "BloodPad", inks)
         v.col("app-group", ui.Box { style: group }) { mut v =>
-            if s.loading { v.row("scan", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(12.0, 0.0)) { mut v => labels(mut v, say(s, "App-Liste"), say(s, "Apps werden eingelesen …"), inks) } }
+            if s.loading { v.row("scan", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(ROW_PAD, 0.0)) { mut v => labels(mut v, say(s, "App-Liste"), say(s, "Apps werden eingelesen …"), inks) } }
             else { button_row(mut v, "scan", say(s, "App-Liste"), if s.incomplete { say(s, "Einige Ordner waren nicht lesbar.") } else { say(s, "Sucht nach neuen und entfernten Apps.") }, say(s, "Neu einlesen"), 100.0, .Refresh, inks) }
             divider(mut v, "after-scan")
             button_row(mut v, "quit", say(s, "BloodPad beenden"), say(s, "Der Kurzbefehl ist danach nicht mehr aktiv."), say(s, "Beenden"), 100.0, .Quit, inks)
@@ -339,9 +367,9 @@ priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.S
 priv fn category(s: Launcher, mut v: ui.View<Action>, id: str, page: u32, action: Action,
     index: u64, tint: ui.Color, narrow: bool, ink: ui.StyleId) {
     let active = s.page == page
-    let bg = v.style(ui.Style { radius: 7.0, bg: .Some(if active { accent(s) } else { white(0.0) }),
-        pressed_bg: .Some(if active { accent(s) } else { white(0.10) }) })
-    let badge = v.style(ui.Style { radius: 5.5, bg: .Some(tint) })
+    let bg = v.style(ui.Style { radius: 8.0, squircle: true, bg: .Some(if active { accent(s) } else { white(0.0) }),
+        hover_bg: .Some(if active { accent(s) } else { white(0.04) }), pressed_bg: .Some(if active { accent(s) } else { white(0.10) }) })
+    let badge = v.style(ui.Style { radius: 5.5, squircle: true, bg: .Some(tint) })
     v.row(id, ui.Box { h: .Fixed(32.0), align: .Center, gap: 8.0, style: bg }.with_pad_xy(if narrow { 8.0 } else { 6.0 }, 0.0)) { mut v =>
         v.col("badge", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: badge }) { mut v =>
             symbol(s, mut v, index, 14.0)
@@ -353,36 +381,73 @@ priv fn category(s: Launcher, mut v: ui.View<Action>, id: str, page: u32, action
     v.describe_radio(active)
 }
 
+/// Whether something on the appearance page differs from how BloodPad comes.
+pub fn looks_changed(s: Launcher) -> bool {
+    s.grid_custom || s.grid_columns != 7 || s.grid_rows != 5 || !s.show_titles || s.title_lines != 1 ||
+        !s.refresh_button || s.hide_settings_button || icon_style(s) != 0
+}
+
+// The lights of a macOS window. Only the red one does something, so the others are grey, as in every panel of
+// macOS that can't be minimised. Its cross shows under the pointer.
+priv fn window_lights(s: Launcher, mut v: ui.View<Action>, alone: bool) {
+    let grey = v.style(ui.Style { corners: .Circle, bg: .Some(white(0.10)) })
+    let red = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.srgb(255, 95, 87, 1.0)), pressed_bg: .Some(ui.Color.srgb(190, 62, 56, 1.0)), inherit_hover: true })
+    let cross = v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true })
+    v.row("lights", ui.Box { h: .Fixed(28.0), align: .Center, justify: if alone { .Center } else { .Start } }) { mut v =>
+        // A larger target than what is seen.
+        v.col("close", ui.Box { w: .Fixed(24.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
+            v.col("light", ui.Box { w: .Fixed(13.0), h: .Fixed(13.0), align: .Center, justify: .Center, style: red }) { mut v =>
+                v.col("cross", ui.Box { w: .Fixed(9.0), h: .Fixed(9.0), style: cross }) { mut v => symbol(s, mut v, 3, 9.0) }
+            }
+        }
+        v.on_click(.Done)
+        v.describe_click_label(say(s, "Einstellungen schließen"))
+        if !alone {
+            for i in 0..2u64 {
+                v.col_ix(i, ui.Box { w: .Fixed(20.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
+                    v.col("light", ui.Box { w: .Fixed(13.0), h: .Fixed(13.0), style: grey }) { mut _v => }
+                }
+            }
+        }
+    }
+}
+
 pub fn settings_view(s: Launcher, mut v: ui.View<Action>) {
     let g = settings_layout(v.width(), v.height())
     let strong = system_color(s, 9, white(1.0))
     let inks = Inks {
-        title: v.style(ui.Style { font: ui.Font { size_pt: 15.0, face: ui.FACE_SEMIBOLD }, color: .Some(strong) }),
+        title: v.style(ui.Style { font: ui.Font { size_pt: 16.0, face: ui.FACE_SEMIBOLD }, color: .Some(strong) }),
         section: v.style(ui.Style { font: ui.Font { size_pt: 13.0, face: ui.FACE_SEMIBOLD }, color: .Some(strong) }),
         body: v.style(ui.Style { font: ui.Font { size_pt: 13.0 }, color: .Some(strong) }),
         detail: v.style(ui.Style { font: ui.Font { size_pt: 11.0 }, color: .Some(white(0.62)) }),
         centre: v.style(ui.Style { font: ui.Font { size_pt: 11.0, align: .Center }, color: .Some(strong) }),
+        hero: v.style(ui.Style { font: ui.Font { size_pt: 19.0, align: .Center, face: ui.FACE_SEMIBOLD }, color: .Some(strong) }),
+        faint: v.style(ui.Style { font: ui.Font { size_pt: 12.0, align: .Center }, color: .Some(white(0.62)) }),
         count: v.style(ui.Style { font: ui.Font { size_pt: 13.0, align: .Center }, color: .Some(strong) })
     }
-    let panel = v.style(ui.Style { radius: 14.0, squircle: true, clip_children: true, border_w: 1.0,
-        border: .Some(white(0.16)), bg: .Some(system_color(s, 0, ui.Color.srgb(30, 30, 32, 1.0))),
-        shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: 0.45 })
-    // Blending is linear, so faint whites look too bright here. Use system greys.
-    let sidebar = v.style(ui.Style { bg: .Some(ui.Color.srgb(40, 40, 43, 1.0)) })
-    let group = v.style(ui.Style { radius: 10.0, bg: .Some(ui.Color.srgb(43, 43, 46, 1.0)), border_w: 1.0, border: .Some(ui.Color.srgb(56, 56, 59, 1.0)) })
+    let panel = v.style(ui.Style { radius: PANEL_CORNER, squircle: true, clip_children: true, border_w: 1.0,
+        border: .Some(white(0.14)), overlay: true, blocks_input: false, frost: 1.0,
+        bg: .Some(system_color(s, 0, ui.Color.srgb(30, 30, 32, 1.0)).with_alpha(0.88)),
+        shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: 0.50 })
+    let sidebar = v.style(ui.Style { radius: PANEL_CORNER - SIDEBAR_GAP, squircle: true, bg: .Some(white(0.040)), border_w: 1.0, border: .Some(white(0.060)) })
+    let group = v.style(ui.Style { radius: 12.0, squircle: true, bg: .Some(white(CARD)), border_w: 1.0, border: .Some(white(0.040)) })
     let warning = s.damaged || s.write_error || s.conflict || s.icon_error
     v.row("settings", ui.Box { w: .Fixed(g.width), h: .Fixed(g.height), style: panel }) { mut v =>
-        v.col("sidebar", ui.Box { w: .Fixed(g.side), h: .Fill, gap: 2.0, style: sidebar,
-            pad: ui.Insets { left: 8.0, right: 8.0, top: 12.0, bottom: 12.0, specified: true } }) { mut v =>
-            category(s, mut v, "main", 1, .Settings, 2, ui.Color.srgb(142, 142, 147, 1.0), g.compact, inks.body)
-            category(s, mut v, "look", 5, .Appearance, 6, ui.Color.srgb(94, 92, 230, 1.0), g.compact, inks.body)
-            category(s, mut v, "hidden", 2, .Hidden, 7, ui.Color.srgb(255, 149, 0, 1.0), g.compact, inks.body)
-            category(s, mut v, "about", 3, .About, 8, ui.Color.srgb(0, 122, 255, 1.0), g.compact, inks.body)
+        v.col("sidebar", ui.Box { w: .Fixed(g.side), h: .Fill, pad: ui.Insets.all(SIDEBAR_GAP) }) { mut v =>
+            let inner: f32 = if g.compact { 0.0 } else { 8.0 }
+            v.col("glass", ui.Box { w: .Fill, h: .Fill, gap: 2.0, style: sidebar,
+                pad: ui.Insets { left: inner, right: inner, top: 6.0, bottom: 8.0, specified: true } }) { mut v =>
+                window_lights(s, mut v, g.compact)
+                category(s, mut v, "main", 1, .Settings, 2, ui.Color.srgb(142, 142, 147, 1.0), g.compact, inks.body)
+                category(s, mut v, "look", 5, .Appearance, 6, ui.Color.srgb(94, 92, 230, 1.0), g.compact, inks.body)
+                category(s, mut v, "hidden", 2, .Hidden, 7, ui.Color.srgb(255, 149, 0, 1.0), g.compact, inks.body)
+                category(s, mut v, "about", 3, .About, 8, ui.Color.srgb(0, 122, 255, 1.0), g.compact, inks.body)
+            }
         }
         v.col("body", ui.Box { w: .Fixed(g.body + g.pad * 2.0), h: .Fill }.with_pad_xy(g.pad, 0.0)) { mut v =>
             v.row("heading", ui.Box { h: .Fixed(SETTINGS_HEAD), align: .Center }) { mut v =>
                 v.text_box("title", say(s, page_title(s.page)), .Fill, .Fixed(22.0), inks.title)
-                round_tool(s, mut v, "close", 3, say(s, "Einstellungen schließen"), .Done)
+                if s.page == 5 && !g.compact && looks_changed(s) { push_button(mut v, "reset", say(s, "Standard wiederherstellen"), 184.0, .ResetLooks) }
             }
             if s.page == 2 {
                 if !s.hits.is_empty() {
@@ -393,7 +458,7 @@ pub fn settings_view(s: Launcher, mut v: ui.View<Action>) {
             } else {
                 if warning { note(mut v, "status", say(s, status_text(s)), inks) }
                 // One scroll position per category.
-                v.scroll(page_title(s.page), ui.Box { h: .Fill, gap: 4.0 }) { mut v => form(s, mut v, g, group, inks) }
+                v.scroll(page_title(s.page), ui.Box { h: .Fill, gap: SETTINGS_GAP }) { mut v => form(s, mut v, g, group, inks) }
             }
         }
     }

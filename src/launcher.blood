@@ -25,6 +25,7 @@ pub enum Action {
     GridCustom
     GridColumns { count: u64 }
     GridRows { count: u64 }
+    ResetLooks
     Icon { style: u32 }
     Shortcut { choice: u32 }
     ToggleCommandSpace
@@ -428,6 +429,17 @@ impl ui.App<Action> for Launcher {
             .GridCustom => choose_grid(mut s, s.grid_columns, s.grid_rows, true)
             .GridColumns { count } => choose_grid(mut s, count, s.grid_rows, true)
             .GridRows { count } => choose_grid(mut s, s.grid_columns, count, true)
+            // Everything on the appearance page, and nothing else: apps, folders and shortcuts stay.
+            .ResetLooks => {
+                s.show_titles = true
+                s.title_lines = 1
+                s.refresh_button = true
+                s.hide_settings_button = false
+                if icon_style(s) != 0 { s.classic = false; s.solid = false; s.apply_icon = true }
+                choose_grid(mut s, 7, 5, false)
+                s.save = true
+                s.dirty = true
+            }
             .Icon { style } => {
                 // Picking the same icon again retries a failed save.
                 if style > 3 || (style == icon_style(s) && !s.write_error) { return }
