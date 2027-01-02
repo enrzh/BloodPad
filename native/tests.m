@@ -423,6 +423,42 @@ static void checkIndexRefresh(NSString *root) {
     CHECK([fm removeItemAtPath:folder error:NULL]);
 }
 
+extern BOOL BPListed(NSDictionary *, NSString *);
+
+// Hex and Tailscale live in the menu bar (LSUIElement). They belong in the launcher, helpers of macOS do not.
+static void checkMenuBarApps(NSString *root) {
+    for (id on in @[@YES, @"1", @"true"]) {
+        NSDictionary *agent = @{@"CFBundlePackageType":@"APPL", @"LSUIElement":on};
+        NSDictionary *hidden = @{@"CFBundlePackageType":@"APPL", @"LSBackgroundOnly":on};
+        NSDictionary *both = @{@"CFBundlePackageType":@"APPL", @"LSUIElement":on, @"LSBackgroundOnly":on};
+        for (NSString *path in @[@"/Applications/Hex.app", @"/Applications/Tools/Hex.app", @"/Users/a/Applications/Hex.app"])
+            CHECK(BPListed(agent, path) && !BPListed(hidden, path) && !BPListed(both, path));
+        for (NSString *path in @[@"/System/Applications/Siri.app", @"/System/Applications/Utilities/Siri.app"])
+            CHECK(!BPListed(agent, path) && !BPListed(hidden, path));
+    }
+    CHECK(BPListed(@{@"CFBundlePackageType":@"APPL"}, @"/System/Applications/Mail.app"));
+    CHECK(!BPListed(@{@"CFBundlePackageType":@"BNDL"}, @"/Applications/Hex.app") && !BPListed(@{}, @"/Applications/Hex.app"));
+
+    // Installed while BloodPad runs: the scan of the next opening finds it, and so does a requested refresh.
+    NSString *folder = [root stringByAppendingPathComponent:@"Menu"];
+    fixture(folder, @"Mail.app", @{@"CFBundleIdentifier":@"menu.mail"});
+    for (int asked = 0; asked <= 1; asked++) {
+        uint64_t before = scanned(folder, 1);
+        if (asked) bp_forget();
+        NSString *hex = fixture(folder, @"Hex.app", @{@"CFBundleIdentifier":@"menu.hex", @"LSUIElement":@YES});
+        CHECK(scanned(folder, 2) != before);
+        // A copy that was still incomplete during a scan is not remembered as no app.
+        NSString *stub = [hex stringByAppendingPathComponent:@"Contents/MacOS/stub"];
+        CHECK([NSFileManager.defaultManager removeItemAtPath:stub error:NULL]);
+        scanned(folder, 1);
+        fixture(folder, @"Hex.app", @{@"CFBundleIdentifier":@"menu.hex", @"LSUIElement":@YES});
+        scanned(folder, 2);
+        CHECK([NSFileManager.defaultManager removeItemAtPath:hex error:NULL]);
+        CHECK(scanned(folder, 1) == before);
+    }
+    CHECK([NSFileManager.defaultManager removeItemAtPath:folder error:NULL]);
+}
+
 static void checkDigest(void) {
     CHECK(bp_digest(NULL) == 0);
     BPData *ab = bp_records(), *ba = bp_records(), *none = bp_records(), *split = bp_records(), *twice = bp_records();
@@ -935,7 +971,9 @@ int main(void) {
         fixture(app, @"Contents/Helpers/Child.app", @{});
         fixture(root, @"Copy.APP", @{@"CFBundleIdentifier":@"test.one", @"CFBundleName":@"Copy Name"});
         fixture(root, @"Fallback.app", @{});
-        fixture(root, @"Agent.app", @{@"LSUIElement":@YES});
+        // A menu bar app is an app like any other. The launcher leaves out only the ones of macOS itself.
+        fixture(root, @"Agent.app", @{@"LSUIElement":@YES, @"CFBundleIdentifier":@"test.agent"});
+        fixture(root, @"Helper.app", @{@"LSUIElement":@YES, @"LSBackgroundOnly":@YES});
         fixture(root, @"Background.app", @{@"LSBackgroundOnly":@"1"});
         fixture(root, @"Plugin.app", @{@"CFBundlePackageType":@"BNDL"});
         fixture(root, @"Bad.app", @{@"CFBundleExecutable":@42});
@@ -945,12 +983,12 @@ int main(void) {
         CHECK([fm createSymbolicLinkAtPath:[root stringByAppendingPathComponent:@"Link.app"]
                       withDestinationPath:app error:NULL]);
         BPData *scan = bp_scan(PATH(root));
-        CHECK(scan && bp_count(scan) == 3);
+        CHECK(scan && bp_count(scan) == 4);
         NSMutableSet *names = [NSMutableSet set];
-        for (uint64_t i = 0; i < 3; i++) {
+        for (uint64_t i = 0; i < 4; i++) {
             NSString *name = readText(scan, i, BP_NAME);
             [names addObject:name];
-            CHECK([readText(scan, i, BP_ID) isEqual:[name isEqual:@"Fallback"] ? @"" : @"test.one"]);
+            CHECK([readText(scan, i, BP_ID) isEqual:[name isEqual:@"Fallback"] ? @"" : [name isEqual:@"Agent"] ? @"test.agent" : @"test.one"]);
             if ([name isEqual:@"Café"]) {
                 NSString *actual = readText(scan, i, BP_PATH);
                 checkPath(actual, app);
@@ -958,8 +996,8 @@ int main(void) {
             uint8_t guard = 99;
             CHECK(bp_read(scan, i, BP_NAME, &guard, 1) > 1 && guard == 99);
         }
-        CHECK(([names isEqual:[NSSet setWithArray:@[@"Café", @"Copy Name", @"Fallback"]]]));
-        CHECK(!bp_read(scan, 3, BP_NAME, NULL, 0) && !bp_read(scan, 0, BP_PNG, NULL, 0));
+        CHECK(([names isEqual:[NSSet setWithArray:@[@"Café", @"Copy Name", @"Fallback", @"Agent"]]]));
+        CHECK(!bp_read(scan, 4, BP_NAME, NULL, 0) && !bp_read(scan, 0, BP_PNG, NULL, 0));
         bp_release(scan);
         BPData *job = bp_begin(PATH(root));
         CHECK(job);
@@ -968,9 +1006,10 @@ int main(void) {
         CHECK(bp_ready(job));
         BPData *result = bp_result(job);
         bp_release(job);
-        CHECK(result && bp_count(result) == 3);
+        CHECK(result && bp_count(result) == 4);
         bp_release(result);
         checkIndexRefresh(root);
+        checkMenuBarApps(root);
         checkSearchKeys(root);
         checkTileSizes(app);
         uint8_t pixels[128*128*4] = {0};

@@ -18,13 +18,19 @@ static BOOL flag(id value) {
     return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
 }
 
+// Menu bar apps (LSUIElement) such as Hex or Tailscale count as apps, like in Launchpad. macOS marks its own
+// helpers the same way, those stay out. Background programs never have anything to open.
+BOOL BPListed(NSDictionary *info, NSString *path) {
+    return [info[@"CFBundlePackageType"] isEqual:@"APPL"] && !flag(info[@"LSBackgroundOnly"]) &&
+        !(flag(info[@"LSUIElement"]) && [path hasPrefix:@"/System/"]);
+}
+
 static NSDictionary *application(NSString *path) {
     if (!path || ![path.pathExtension.lowercaseString isEqual:@"app"]) return nil;
     NSString *contents = [path stringByAppendingPathComponent:@"Contents"];
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfURL:
         [NSURL fileURLWithPath:[contents stringByAppendingPathComponent:@"Info.plist"]] error:NULL];
-    if (![info[@"CFBundlePackageType"] isEqual:@"APPL"] ||
-        flag(info[@"LSUIElement"]) || flag(info[@"LSBackgroundOnly"])) return nil;
+    if (!BPListed(info, path)) return nil;
     NSString *exe = textValue(info[@"CFBundleExecutable"]);
     if (!exe || ![exe.lastPathComponent isEqual:exe]) return nil;
     NSString *file = [[contents stringByAppendingPathComponent:@"MacOS"] stringByAppendingPathComponent:exe];
