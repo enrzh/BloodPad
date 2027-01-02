@@ -482,9 +482,9 @@ pub fn folder_sheet(s: Launcher, mut v: ui.View<Action>, hint: ui.StyleId, near:
             if open { draw_grid(s, mut v, s.hits, page, g) } else { draw_grid(s, mut v, s.flow.sheet, page, g) }
         }
         if open { v.on_click(.Panel) }
+        // The tray is as high as its rows. The page dots stay at the bottom of the area for all sizes.
+        spare_room(mut v, g)
         if open { footer(s, mut v, s.hits, page, g.band - TRAY_PAD, hint) }
         else { footer(s, mut v, s.flow.sheet, page, g.band - TRAY_PAD, hint) }
-        // The tray is as high as its rows, and its page dots follow right below.
-        spare_room(mut v, g)
     }
 }
