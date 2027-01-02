@@ -115,6 +115,12 @@ static void checkAppIcons(void) {
     }
     CHECK(seen.count == 4);
     CHECK(!BPIconName(4) && !bp_badge(4) && !bp_badge_pixels(4, pixels, sizeof pixels));
+    // AppKit's Dock icon belongs to the main thread.
+    __block int32_t away = 1;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [NSThread detachNewThreadWithBlock:^{ away = bp_badge(0) | bp_badge_pixels(0, NULL, 0); dispatch_semaphore_signal(done); }];
+    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+    CHECK(!away);
     CHECK(!bp_badge_pixels(0, pixels, sizeof pixels - 1) && !bp_badge_pixels(0, NULL, 0));
 }
 

@@ -802,6 +802,7 @@ NSImage *BPDockIcon(uint32_t style) {
 }
 
 int32_t bp_badge(uint32_t style) {
+    if (!NSThread.isMainThread) return 0;
     @autoreleasepool {
         NSImage *image = BPDockIcon(style);
         if (!image) return 0;
