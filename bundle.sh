@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-version=1.3.2
+version=1.3.3
 # Sparkle is not in Git, see "Build from source" in the README.
 sparkle_version=2.11.2
 sparkle=${SPARKLE_DIR:-/Volumes/Predator/Developer/BloodPad/Sparkle/$sparkle_version}
