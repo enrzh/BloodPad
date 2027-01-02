@@ -53,6 +53,9 @@ priv fn load_icons(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, Ma
     for id in trim_icons(mut s, MacApps.ticks()) { sh.release_image(id) }
 }
 
+/// The side of a tile for the native bridge. `count_text` stops at 99, and tiles are larger.
+pub fn side_text(side: u32) -> str { "${side}" }
+
 // A whole page of missing pictures is drawn at once.
 priv fn prepare_icons(s: Launcher, wanted: [Want]) needs { MacApps } {
     let missing: u64 = 0
@@ -61,7 +64,7 @@ priv fn prepare_icons(s: Launcher, wanted: [Want]) needs { MacApps } {
     let rows = MacApps.records()
     for want in wanted {
         if has_icon(s.icons, want) { continue }
-        MacApps.add(rows, std.bytes.of_str(want.path), std.bytes.of_str(count_text(want.side.to_u64())), std.bytes.of_str(""))
+        MacApps.add(rows, std.bytes.of_str(want.path), std.bytes.of_str(side_text(want.side)), std.bytes.of_str(""))
     }
     let _ = MacApps.tiles(rows)
     MacApps.release(rows)

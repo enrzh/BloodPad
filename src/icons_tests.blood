@@ -274,3 +274,7 @@ test "a dragged folder keeps its small pictures across pages until it is let go"
     assert held_bytes(s) <= icon_budget(s.flow.scale) && all_wanted(s)
     for want in small { assert !has_icon(s.icons, want) }
 }
+
+test "the bridge gets the whole side of a tile, also beyond two digits" {
+    assert side_text(38) == "38" && side_text(128) == "128" && side_text(256) == "256" && side_text(512) == "512"
+}

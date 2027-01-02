@@ -68,6 +68,7 @@ pub fn grid_text(columns: u64, rows: u64) -> str {
 }
 
 /// For one and two digits.
+/// A number from 0 to 99.
 pub fn count_text(n: u64) -> str {
     let text: str = ""
     if n >= 10 { text.push_byte(48u8 + (n / 10 % 10).to_u8()) }
