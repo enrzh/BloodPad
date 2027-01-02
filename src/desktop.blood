@@ -20,16 +20,22 @@ pub struct DesktopLayout {
     // Titles: the lines every tile keeps free and the widest one.
     titles: u32
     label: f32
-    // From the top of a cell to the selection frame, which is the same in every tile.
+    // From the top of a cell to the frame, which is the same in every tile.
     top: f32
-    // The selection frame: its size, its distance to the picture and to the last line, and its corners.
+    // The frame holds picture and title and is never seen: its size, its distance to the picture and to the last
+    // line, and the corners the tray of a folder follows.
     wide: f32
     high: f32
     pad: f32
     corner: f32
+    // The selector is seen: a square around the visible shape of the picture, never around the title. Its
+    // distance to that shape is the same on all sides, and its corners have the same centre.
+    selector: f32
+    selector_pad: f32
+    selector_corner: f32
 }
 
-/// The selection frame keeps at least this distance to the picture, less only in rows below 134 points. Just more
+/// The frame around picture and title keeps at least this distance to the picture, less only in rows below 134 points. Just more
 /// than the transparent margin of the largest picture, 128 points.
 pub const FRAME_PAD: f32 = 12.25
 /// Free room in a cell goes to the frame up to this distance. Then a picture of 128 points has the same distance
@@ -120,8 +126,15 @@ pub fn desktop_layout(s: Launcher, w: f32, h: f32) -> DesktopLayout {
         band: band, margin: (h - area) * 0.5 - band, spare: ui.nonneg_f32(area - row * s.lines.to_f32()), field_height: 36.0,
         search: search, wing: (w - search) * 0.5, body: body, lift: f.below * 0.5,
         titles: titles, label: f.wide - 2.0 * TITLE_INSET, top: (row - f.high) * 0.5,
-        wide: f.wide, high: f.high, pad: f.pad, corner: concentric(body * ICON_CORNER, f.pad, f.wide, f.high) }
+        wide: f.wide, high: f.high, pad: f.pad, corner: concentric(body * ICON_CORNER, f.pad, f.wide, f.high),
+        // The transparent margin of the picture is just the room above the title, so the selector ends there.
+        selector: f.icon, selector_pad: (f.icon - body) * 0.5, selector_corner: concentric(body * ICON_CORNER, (f.icon - body) * 0.5, f.icon, f.icon) }
 }
+
+/// The white behind the picture of a tile. The pointer lights it, the selection adds a hairline and is brighter,
+/// and both together are brighter still. Blending is linear, so these whites look stronger than their numbers.
+pub fn selector_fill(active: bool, over: bool) -> f32 { if active && over { 0.42 } else if active { 0.34 } else if over { 0.20 } else { 0.0 } }
+pub const SELECTOR_RIM: f32 = 0.60
 
 pub fn symbol(s: Launcher, mut v: ui.View<Action>, index: u64, size: f32) {
     if index < s.symbols.len() && !s.symbols[index].is_none() {
@@ -215,14 +228,7 @@ priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, item: u64, page: She
     let inset = (g.pitch - 2.0 * CELL_SIDE - wide) * 0.5
     // Half a point less than the resting distance, so that rounding never dims a resting tile.
     let light = if page.rim { rim_light(x + inset, wide, page.wide, (page.wide - g.span) * 0.5 + CELL_SIDE - 0.5) } else { 1.0 }
-    // No clipping here: it would cut the continuous corners to plain arcs.
-    let surface = v.style(ui.Style {
-        radius: g.corner, squircle: true, border_w: if glow > 0.0 { 2.0 } else if active { 1.0 } else { 0.0 },
-        border: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.95 * glow } else { 0.22 })),
-        bg: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.38 * glow } else if active { 0.12 } else { 0.0 })),
-        hover_bg: if page.live { .Some(ui.Color.srgb(255, 255, 255, if active { 0.15 } else { 0.07 })) } else { .None },
-        inherit_hover: true, scale: 0.7 + 0.3 * size, opacity: size * light
-    })
+    let surface = v.style(ui.Style { scale: 0.7 + 0.3 * size, opacity: size * light })
     let above = ui.Insets { left: 0.0, right: 0.0, top: ui.nonneg_f32(g.top - CELL_RIM), bottom: 0.0, specified: true }
     let inner = ui.Insets { left: 0.0, right: 0.0, top: ui.nonneg_f32(g.pad - (g.icon - g.body) * 0.5), bottom: 0.0, specified: true }
     // The whole cell takes the click, the frame inside is the same for every title.
@@ -231,10 +237,16 @@ priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, item: u64, page: She
             if !page.live || !s.drag.active || item != s.drag.source {
                 // macOS dims an icon while the button is down.
                 let held = page.live && s.drag.pressed && !s.drag.active && item == s.drag.source
-                // The tile that takes the dragged app comes forward on a folder plate.
+                // The selector. The tile that takes the dragged app comes forward on a brighter one. While an app is
+                // in the air nothing else lights up. No clipping here: it would cut the continuous corners to plain arcs.
+                let over = ui.Color.srgb(255, 255, 255, selector_fill(active, true))
                 let press = v.style(ui.Style { opacity: if held { 0.55 } else { 1.0 }, scale: 1.0 + 0.08 * glow,
-                    radius: concentric(g.body * ICON_CORNER, (g.icon - g.body) * 0.5, g.icon, g.icon), squircle: true, bg: .Some(folder_plate(glow)) })
-                v.col("art", ui.Box { w: .Fixed(g.icon), h: .Fixed(g.icon), style: press }) { mut v =>
+                    radius: g.selector_corner, squircle: true, border_w: if glow > 0.0 { 2.0 } else if active { 1.0 } else { 0.0 },
+                    border: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.95 * glow } else { SELECTOR_RIM })),
+                    bg: .Some(ui.Color.srgb(255, 255, 255, if glow > 0.0 { 0.46 * glow } else { selector_fill(active, false) })),
+                    hover_bg: if page.live && !s.drag.active { .Some(over) } else { .None },
+                    inherit_hover: true })
+                v.col("art", ui.Box { w: .Fixed(g.selector), h: .Fixed(g.selector), style: press }) { mut v =>
                     tile_image(s, mut v, row, g.icon)
                 }
                 if lines.len() > 0 {

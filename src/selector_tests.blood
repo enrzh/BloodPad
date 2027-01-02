@@ -1,0 +1,181 @@
+namespace bloodpad
+
+const LOOKS: [(bool, u32); 4] = [(false, 1), (true, 1), (true, 2), (true, 0)]
+const SCREENS: [(f32, f32); 5] = [(640.0, 480.0), (1078.0, 790.0), (1440.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)]
+const LATTICES: [(u64, u64); 6] = [(7, 5), (6, 4), (9, 6), (4, 3), (12, 8), (4, 8)]
+
+priv fn even(a: f32, b: f32) -> bool { a - b < 0.02 && b - a < 0.02 }
+
+// A folder first, then apps with long names. Inside, the folder is open.
+priv fn shelf(w: f32, h: f32, look: (bool, u32), size: (u64, u64), inside: bool) -> Launcher {
+    let s = launcher()
+    s.loading = false
+    s.refresh = false
+    s.flow.width = w
+    s.flow.height = h
+    s.show_titles = look.0
+    s.title_lines = look.1
+    let keys = std.Vec.new<str>()
+    for i in 0..30u64 {
+        let path = std.text.concat("/", count_text(i))
+        s.apps.push(app(path, path, "Systemeinstellungen für Experten"))
+        if i < 12 { keys.push(s.apps[i].key.clone()) }
+    }
+    s.groups.push(Folder { key: "folder:x", title: "Dienstprogramme und mehr", members: move keys })
+    s.order.push("folder:x")
+    if inside { s.folder = "folder:x" }
+    choose_grid(mut s, size.0, size.1, !grid_preset(size.0, size.1))
+    refilter(mut s)
+    rest_flow(mut s)
+    s.dirty = false
+    s
+}
+
+priv fn cell_of(s: Launcher, k: u64) -> ui.Id {
+    let root = if s.folder.len > 0 { ui.key("pad").child("sheet").child("tray") } else { ui.key("pad").child("content") }
+    ui.Id.index(ui.Id.index(ui.Id.index(root.child("grid").child("track"), 0).child("page"), k), k)
+}
+
+priv fn place_of(scene: ui.Scene<Action>, id: ui.Id) -> ui.Rect {
+    let found = scene.rect_of(id)
+    assert found is .Some(_)
+    found ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+priv fn look_of(scene: ui.Scene<Action>, id: ui.Id) -> ui.Style {
+    let node = scene.slab.v.decl.find(id)
+    assert node is .Some(_)
+    scene.slab.shown.style[(node ?? 0u32).to_u64()]
+}
+
+priv fn lit(scene: ui.Scene<Action>, id: ui.Id) -> bool {
+    (scene.slab.shown.state[(scene.slab.shown.find(id) ?? 0)] & 1u8) != 0
+}
+
+priv fn alpha(c: Option<ui.Color>) -> f32 { (c ?? ui.Color.srgb(0, 0, 0, 0.0)).a }
+
+test "the selector is a square around the picture or folder alone and never reaches the title" {
+    for (w, h) in SCREENS {
+        for size in LATTICES {
+            for look in LOOKS {
+                for inside in [false, true] {
+                    let s = shelf(w, h, look, size, inside)
+                    s.marked = true
+                    let scene = ui.Scene.open<Action>(4096, w, h)
+                    defer scene.close()
+                    scene.prefer(.Instant)
+                    let shell = ui.FakeShell {}
+                    let _ = scene.step(s, mut shell, ui.OutlineText {})
+                    let g = desktop_layout(s, w, h)
+                    for k in 0..std.num.min(3u64, std.num.min(s.hits.len(), s.columns * s.lines)) {
+                        let frame = cell_of(s, k).child("frame")
+                        let box = place_of(scene, frame.child("art"))
+                        // Picture plus the same distance on all sides. No titles, no lines and no name count.
+                        assert even(box.w, g.body + 2.0 * g.selector_pad) && even(box.h, box.w)
+                        let shape = frame.child("art").child("slot").child(if !inside && s.hits[k].key == "folder:x" { "folder" } else { "missing" })
+                        let body = place_of(scene, shape)
+                        assert even(body.x - box.x, g.selector_pad) && even(body.y - box.y, g.selector_pad)
+                        assert even(box.x + box.w - body.x - body.w, g.selector_pad) && even(box.y + box.h - body.y - body.h, g.selector_pad)
+                        assert even(look_of(scene, frame.child("art")).radius, look_of(scene, shape).radius + g.selector_pad)
+                        if look.0 { assert box.y + box.h <= place_of(scene, frame.child("name")).y + 0.01 }
+                        else { assert scene.rect_of(frame.child("name")) is .None }
+                        // What holds the title as well has nothing to show.
+                        for outer in [frame, cell_of(s, k)] {
+                            let plain = look_of(scene, outer)
+                            assert alpha(plain.bg) == 0.0 && alpha(plain.hover_bg) == 0.0 && plain.border_w == 0.0
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "the pointer lights the selector of its tile, on the grid and in a folder, with and without a selection" {
+    for inside in [false, true] {
+        let s = shelf(1440.0, 900.0, (true, 1), (7, 5), inside)
+        let scene = ui.Scene.open<Action>(4096, 1440.0, 900.0)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        for marked in [false, true] {
+            s.marked = marked
+            scene.invalidate()
+            let _ = scene.step(s, mut shell, ui.OutlineText {})
+            let arts = [cell_of(s, 0).child("frame").child("art"), cell_of(s, 1).child("frame").child("art")]
+            for over in 0..2u64 {
+                // Over the picture, and over the title below it: the whole cell takes the click.
+                let box = place_of(scene, arts[over])
+                for y in [box.y + box.h * 0.5, box.y + box.h + 9.0] {
+                    scene.input(mut s, .Move { x: box.x + box.w * 0.5, y: y })
+                    let _ = scene.step(s, mut shell, ui.OutlineText {})
+                    for k in 0..2u64 { assert lit(scene, arts[k]) == (k == over) }
+                }
+            }
+            for k in 0..2u64 {
+                let style = look_of(scene, arts[k])
+                let chosen = marked && k == 0
+                assert even(alpha(style.bg), selector_fill(chosen, false)) && even(alpha(style.hover_bg), selector_fill(chosen, true))
+                assert style.inherit_hover && style.border_w == (if chosen { 1.0f32 } else { 0.0 })
+                // White, nothing else.
+                let c = style.hover_bg ?? ui.Color.srgb(0, 0, 0, 1.0)
+                assert c.r == c.g && c.g == c.b && c.r > 0.99
+            }
+            // Away from every tile nothing is lit.
+            scene.input(mut s, .Move { x: 2.0, y: 450.0 })
+            let _ = scene.step(s, mut shell, ui.OutlineText {})
+            for k in 0..2u64 { assert !lit(scene, arts[k]) }
+        }
+    }
+    // Four different looks: nothing, pointer, selection, both.
+    assert selector_fill(false, false) == 0.0 && selector_fill(false, true) >= 0.15
+    assert selector_fill(true, false) > selector_fill(false, true) + 0.1 && selector_fill(true, true) > selector_fill(true, false) + 0.05
+}
+
+test "while an app is dragged only the tile that takes it lights up" {
+    let s = shelf(1440.0, 900.0, (true, 1), (7, 5), false)
+    s.marked = true
+    s.drag.active = true
+    s.drag.pressed = true
+    s.drag.source = 3
+    s.drag.gap = 3
+    s.flow.spots[1].glow = 1.0
+    let scene = ui.Scene.open<Action>(4096, 1440.0, 900.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step(s, mut shell, ui.OutlineText {})
+    for k in 0..3u64 {
+        let style = look_of(scene, cell_of(s, k).child("frame").child("art"))
+        assert style.hover_bg is .None
+        // The rim grows with the tile that comes forward.
+        assert even(style.border_w, if k == 1 { 2.0 * 1.08 } else { 0.0 })
+        assert (alpha(style.bg) > selector_fill(true, true)) == (k == 1)
+    }
+}
+
+test "a resting pad asks for no frames, and everything that moves does" {
+    let s = shelf(1440.0, 900.0, (true, 1), (7, 5), false)
+    assert !in_motion(s)
+    s.marked = true
+    assert !in_motion(s)
+    s.flow.pan = 0.2
+    assert in_motion(s)
+    s.flow.pan = 0.0
+    s.flow.held = true
+    assert in_motion(s)
+    s.flow.held = false
+    s.flow.shown = false
+    assert in_motion(s)
+    s.flow.shown = true
+    s.drag.active = true
+    assert in_motion(s)
+    s.drag.active = false
+    s.slide = 1
+    assert in_motion(s)
+    s.slide = 0
+    enter_folder(mut s, "folder:x")
+    assert in_motion(s)
+    rest_flow(mut s)
+    assert !in_motion(s)
+}

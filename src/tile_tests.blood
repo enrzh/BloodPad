@@ -160,7 +160,7 @@ test "a tile fades before it reaches the rim of the folder, and only there" {
     assert rim_light(-50.0, 100.0, 880.0, 20.0) == 0.0 && rim_light(300.0, 100.0, 880.0, 20.0) == 1.0
 }
 
-test "frame, folder and tray have continuous corners and a hairline" {
+test "selector, folder and tray have continuous corners and a hairline" {
     let s = tiles(1440.0, 900.0, (true, 1), true)
     let scene = ui.Scene.open<Action>(4096, 1440.0, 900.0)
     defer scene.close()
@@ -169,16 +169,18 @@ test "frame, folder and tray have continuous corners and a hairline" {
         if !inside { s = tiles(1440.0, 900.0, (true, 1), false) }
         scene.invalidate()
         let _ = scene.step(s, mut shell, ui.OutlineText {})
-        let ids = [cell_id(s, 0).child("frame"), if inside { ui.key("pad").child("sheet").child("tray") } else { cell_id(s, 0).child("frame").child("art").child("slot").child("folder") }]
+        let ids = [cell_id(s, 0).child("frame").child("art"), if inside { ui.key("pad").child("sheet").child("tray") } else { cell_id(s, 0).child("frame").child("art").child("slot").child("folder") }]
         for id in ids {
             let node = scene.slab.v.decl.find(id)
             assert node is .Some(_)
             let style = scene.slab.shown.style[(node ?? 0u32).to_u64()]
             assert style.squircle && style.border_w == 1.0 && style.radius >= 20.0
-            assert (style.bg ?? ui.Color.srgb(0, 0, 0, 1.0)).a <= 0.14 && (style.border ?? ui.Color.srgb(0, 0, 0, 1.0)).a <= 0.22
+            // Folder and tray stay clear glass. The selector is white and has to stand out from it.
+            let (fill, rim) = if id == ids[0] { (selector_fill(true, false), SELECTOR_RIM) } else { (0.14f32, 0.22f32) }
+            assert (style.bg ?? ui.Color.srgb(0, 0, 0, 1.0)).a <= fill + 0.001 && (style.border ?? ui.Color.srgb(0, 0, 0, 1.0)).a <= rim + 0.001
         }
-        // Only the selected tile has a visible frame.
-        let other = scene.slab.v.decl.find(cell_id(s, 1).child("frame"))
+        // Only the selected tile has a visible selector, and the frame around picture and title is never painted.
+        let other = scene.slab.v.decl.find(cell_id(s, 1).child("frame").child("art"))
         if other is .Some(n) { assert scene.slab.shown.style[n.to_u64()].border_w == 0.0 }
     }
 }
@@ -384,7 +386,7 @@ priv fn cut(radius: f32, side: f32) -> f32 {
     radius * (1.41421356 - std.f32.pow(2.0f32, 0.5 - 1.0 / p))
 }
 
-test "the corners of frame, picture, folder and tray are concentric in every mode and grid size" {
+test "the corners of selector, picture, folder and tray are concentric in every mode and grid size" {
     for (w, h) in [(1280.0f32, 800.0f32), (1440.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
         for size in GRIDS {
             for mode in MODES {
@@ -400,23 +402,25 @@ test "the corners of frame, picture, folder and tray are concentric in every mod
                     let id = cell_id(s, 0).child("frame")
                     let .Some(f) = scene.rect_of(id) else { assert false; return }
                     let .Some(art) = scene.rect_of(id.child("art")) else { assert false; return }
-                    let padding = art.y + (art.h - g.body) * 0.5 - f.y
-                    let outer = drawn_radius(scene, id)
+                    let padding = (art.h - g.body) * 0.5
+                    let outer = drawn_radius(scene, id.child("art"))
                     // The picture's own corner as macOS draws it. The folder and the placeholder use the same.
                     let slot = id.child("art").child("slot")
                     let inner = drawn_radius(scene, if inside { slot.child("missing") } else { slot.child("folder") })
                     assert same(inner, g.body * ICON_CORNER) && same(outer, inner + padding)
-                    assert outer <= smaller(f.w, f.h) * 0.5
+                    assert outer <= smaller(art.w, art.h) * 0.5
                     // The band is as wide at the sides as above the picture, and across the corner.
-                    let middle = padding * 1.41421356 + cut(inner, g.body) - cut(outer, smaller(f.w, f.h))
-                    let left = art.x + (art.w - g.body) * 0.5 - f.x
-                    assert same(left, padding) && same(f.w - g.body - left, padding)
-                    // The centres of both arcs, from the corner of the frame.
+                    let middle = padding * 1.41421356 + cut(inner, g.body) - cut(outer, smaller(art.w, art.h))
+                    let left = (art.w - g.body) * 0.5
+                    assert same(left, padding) && same(g.selector_pad, padding) && same(g.selector, art.w)
+                    // The cell centres picture and frame on the same line.
+                    assert same(art.x + art.w * 0.5, f.x + f.w * 0.5)
+                    // The centres of both arcs, from the corner of the selector.
                     assert same(outer, left + inner) && same(outer, padding + inner)
                     assert middle > padding * 0.85 && middle < padding * 1.12
                     if inside {
                         let tray = drawn_radius(scene, ui.key("pad").child("sheet").child("tray"))
-                        assert same(tray, outer + TRAY_PAD + 2.0)
+                        assert same(tray, g.corner + TRAY_PAD + 2.0) && same(g.corner, inner + g.pad)
                     }
                 }
             }
