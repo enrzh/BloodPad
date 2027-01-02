@@ -246,3 +246,29 @@ test "restoring the defaults touches the appearance page alone" {
         assert s.hotkey == 2 && s.command_space && s.daily && s.groups.len() == 1 && s.hidden.len() == 1
     }
 }
+
+test "a click reaches the switches, the close button and the background of the settings" {
+    let scene = ui.Scene.open<Action>(2048, 1440.0, 900.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let s = launcher()
+    s.loading = false
+    let panel = ui.key("pad").child("overlay").child("settings")
+    let form = panel.child("body").child(page_title(5))
+    for step in 0..4u64 {
+        switch_page(mut s, 5)
+        scene.invalidate()
+        let _ = scene.step(s, mut shell, ui.OutlineText {})
+        let target = if step == 0 { form.child("button-group").child("refresh") } else if step == 1 { form } else { panel.child("sidebar").child("glass").child("lights").child("close") }
+        let .Some(r) = scene.rect_of(target) else { assert false; return }
+        // A switch, the empty end of the form, the red light, and beside the panel.
+        let x = if step == 3 { 40.0 } else { r.x + r.w * 0.5 }
+        let y = if step == 1 { r.y + r.h - 4.0 } else if step == 3 { 450.0 } else { r.y + r.h * 0.5 }
+        let before = s.refresh_button
+        scene.input(mut s, .Down { x: x, y: y })
+        scene.input(mut s, .Up { x: x, y: y })
+        assert (s.refresh_button != before) == (step == 0)
+        assert s.page == (if step < 2 { 5u32 } else { 0 })
+    }
+}
