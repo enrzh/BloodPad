@@ -68,7 +68,7 @@ unit_tests() { # exit 0 alone isn't enough: each declared test must have run and
 }
 
 app_build() {
-  "$blood" build --offline -o "$tmp/BloodPad" || return
+  "$blood" build --offline --opt s --lto full -o "$tmp/BloodPad" || return # as in bundle.sh
   [[ -x $tmp/BloodPad ]] || { echo "no executable was built"; return 1; }
 }
 

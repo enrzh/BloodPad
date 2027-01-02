@@ -13,24 +13,27 @@ if [ "$found" != "$sparkle_version" ]; then
 fi
 mkdir -p "$build"
 export TMPDIR="$PWD/$build"
-blood build --offline -o "$build/BloodPad"
+# Optimised for size across the whole program. Measured to be as fast per frame as the default.
+blood build --offline --opt s --lto full -o "$build/BloodPad"
 stage=$(mktemp -d "$build/package.XXXXXX")
 app="$stage/BloodPad.app"
 resources="$app/Contents/Resources"
 mkdir -p "$resources" "$app/Contents/MacOS"
 install -m 755 "$build/BloodPad" "$app/Contents/MacOS/BloodPad"
+strip -x "$app/Contents/MacOS/BloodPad"
+# BloodPad shows its four icons at 256 pixels at most.
 for name in ruby classic ruby-solid classic-solid; do
-    src="Assets/$name.png"
-    cp "$src" "$resources/$name.png"
-    setdir="$stage/$name.iconset"
-    mkdir "$setdir"
-    for size in 16 32 128 256 512; do
-        sips -z "$size" "$size" "$src" --out "$setdir/icon_${size}x${size}.png" >/dev/null
-        double=$((size * 2))
-        sips -z "$double" "$double" "$src" --out "$setdir/icon_${size}x${size}@2x.png" >/dev/null
-    done
-    iconutil -c icns "$setdir" -o "$resources/$name.icns"
+    sips -z 256 256 "Assets/$name.png" --out "$resources/$name.png" >/dev/null
 done
+# The Finder needs one icon set. 512 pixels at 2x is the original.
+setdir="$stage/ruby.iconset"
+mkdir "$setdir"
+for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" Assets/ruby.png --out "$setdir/icon_${size}x${size}.png" >/dev/null
+done
+sips -z 64 64 Assets/ruby.png --out "$setdir/icon_32x32@2x.png" >/dev/null
+sips -z 1024 1024 Assets/ruby.png --out "$setdir/icon_512x512@2x.png" >/dev/null
+iconutil -c icns "$setdir" -o "$resources/ruby.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -59,6 +62,21 @@ mkdir "$app/Contents/Frameworks"
 ditto "$sparkle/Sparkle.framework" "$framework"
 for name in XPCServices Headers PrivateHeaders Modules; do
     rm -rf "$framework/$name" "$framework/Versions/B/$name"
+done
+# BloodPad speaks English (Base) and German, so Sparkle never shows another language.
+for folder in "$framework/Versions/B/Resources"/*.lproj; do
+    case "${folder##*/}" in
+        Base.lproj|en.lproj|de.lproj) ;;
+        *) rm -rf "$folder" ;;
+    esac
+done
+# BloodPad itself runs on Apple silicon only.
+for part in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do
+    file="$framework/Versions/B/$part"
+    if [ "$(lipo -archs "$file")" != arm64 ]; then
+        lipo -thin arm64 "$file" -output "$stage/thin"
+        cat "$stage/thin" > "$file"
+    fi
 done
 cp "$sparkle/LICENSE" "$resources/Sparkle-LICENSE.txt"
 # Sign from the inside out.
