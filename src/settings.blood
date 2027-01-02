@@ -25,6 +25,11 @@ const PANEL_CORNER: f32 = 22.0
 const SIDEBAR_GAP: f32 = 8.0
 // Controls of one row stand one below the other, this far from the rim of their group.
 const ROW_PAD: f32 = 14.0
+/// A line of 11 points.
+pub const DETAIL_LINE: f32 = 15.0
+// From this width of the form on, the longest label stands beside its segments.
+const BESIDE: f32 = 448.0
+const RESET_WIDE: f32 = 184.0
 
 pub fn settings_layout(w: f32, h: f32) -> SettingsLayout {
     let width = smaller(SETTINGS_WIDE, w - 24.0)
@@ -97,16 +102,32 @@ priv fn toggle(s: Launcher, mut v: ui.View<Action>, active: bool) {
     }
 }
 
-priv fn labels(mut v: ui.View<Action>, name: str, help: str, inks: Inks) {
+/// The lines a text needs at this size. The table of title widths is for 13 points medium and never too narrow.
+pub fn text_lines(text: str, width: f32, size: f32) -> f32 {
+    if text.len == 0 { return 0.0 }
+    wrap_title(text, ui.nonneg_f32(width) * 13.0 / size, ALL_LINES).len().to_f32()
+}
+
+/// What is left for the name and the help of a row beside its control.
+pub fn label_room(body: f32, control: f32) -> f32 { body - 2.0 * ROW_PAD - 12.0 - control }
+
+/// A row grows when its name or help needs more than one line.
+pub fn row_height(name: str, help: str, width: f32) -> f32 {
+    let text = text_lines(name, width, 13.0) * 18.0 + (if help.len > 0 { 1.0 + text_lines(help, width, 11.0) * DETAIL_LINE } else { 0.0 })
+    if text + 10.0 > SETTINGS_ROW { text + 10.0 } else { SETTINGS_ROW }
+}
+
+priv fn labels(mut v: ui.View<Action>, name: str, help: str, width: f32, inks: Inks) {
     v.col("labels", ui.Box { w: .Fill, justify: .Center, gap: 1.0 }) { mut v =>
-        v.text_box("name", name, .Fill, .Fixed(18.0), inks.body)
-        if help.len > 0 { v.text_box("help", help, .Fill, .Fixed(15.0), inks.detail) }
+        v.text_box("name", name, .Fill, .Fixed(text_lines(name, width, 13.0) * 18.0), inks.body)
+        if help.len > 0 { v.text_box("help", help, .Fill, .Fixed(text_lines(help, width, 11.0) * DETAIL_LINE), inks.detail) }
     }
 }
 
-priv fn switch_row(s: Launcher, mut v: ui.View<Action>, id: str, name: str, help: str, active: bool, action: Action, inks: Inks) {
-    v.row(id, ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
-        labels(mut v, name, help, inks)
+priv fn switch_row(s: Launcher, mut v: ui.View<Action>, id: str, name: str, help: str, active: bool, action: Action, body: f32, inks: Inks) {
+    let room = label_room(body, 42.0)
+    v.row(id, ui.Box { h: .Fixed(row_height(name, help, room)), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
+        labels(mut v, name, help, room, inks)
         toggle(s, mut v, active)
     }
     v.on_click(action.clone())
@@ -114,9 +135,10 @@ priv fn switch_row(s: Launcher, mut v: ui.View<Action>, id: str, name: str, help
     v.describe_switch(active)
 }
 
-priv fn button_row(mut v: ui.View<Action>, id: str, name: str, help: str, text: str, width: f32, action: Action, inks: Inks) {
-    v.row(id, ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
-        labels(mut v, name, help, inks)
+priv fn button_row(mut v: ui.View<Action>, id: str, name: str, help: str, text: str, width: f32, action: Action, body: f32, inks: Inks) {
+    let room = label_room(body, width)
+    v.row(id, ui.Box { h: .Fixed(row_height(name, help, room)), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
+        labels(mut v, name, help, room, inks)
         push_button(mut v, "change", text, width, action)
     }
 }
@@ -137,7 +159,7 @@ priv fn segment(mut v: ui.View<Action>, id: str, text: str, active: bool, width:
 priv fn shortcut_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: Inks) {
     let well = v.style(ui.Style { corners: .Capsule, bg: .Some(white(WELL)) })
     v.row("keys", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
-        if g.body >= 300.0 { labels(mut v, say(s, "BloodPad öffnen"), "", inks) }
+        if g.body >= 330.0 { labels(mut v, say(s, "BloodPad öffnen"), "", label_room(g.body, 172.0), inks) }
         v.row("segments", ui.Box { w: .Fixed(172.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: well }) { mut v =>
             segment(mut v, "none", say(s, "Aus"), s.hotkey == 0, 56.0, .Shortcut { choice: 0 })
             segment(mut v, "b", "⌃⌥B", s.hotkey == 1, 56.0, .Shortcut { choice: 1 })
@@ -149,9 +171,9 @@ priv fn shortcut_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, ink
 // The switch and the number of lines share a row, so that the category needs no scrolling at full size.
 // A narrow form puts the lines below.
 priv fn title_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: Inks) {
-    let beside = g.body >= 400.0
+    let beside = g.body >= BESIDE
     v.row("titles", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
-        labels(mut v, say(s, "App-Titel anzeigen"), "", inks)
+        labels(mut v, say(s, "App-Titel anzeigen"), "", label_room(g.body, 42.0), inks)
         if beside && s.show_titles { title_choices(s, mut v, 74.0) }
         toggle(s, mut v, s.show_titles)
     }
@@ -176,9 +198,9 @@ priv fn title_choices(s: Launcher, mut v: ui.View<Action>, width: f32) {
 
 // Presets, and below them the numbers of an own size. A narrow form gives each of the three its own row.
 priv fn grid_row(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, inks: Inks) {
-    let beside = g.body >= 400.0
+    let beside = g.body >= BESIDE
     v.row("grid-size", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center, gap: 12.0 }.with_pad_xy(ROW_PAD, 0.0)) { mut v =>
-        labels(mut v, say(s, "Rastergröße"), "", inks)
+        labels(mut v, say(s, "Rastergröße"), "", g.body, inks)
         if beside { grid_choices(s, mut v, 56.0, 68.0) }
     }
     if !beside {
@@ -292,22 +314,25 @@ priv fn section(mut v: ui.View<Action>, id: str, name: str, inks: Inks) {
     }
 }
 
-priv fn note(mut v: ui.View<Action>, id: str, text: str, inks: Inks) {
+// Below a group. It gets the lines it needs, and the room of two at least, so that a short message moves nothing.
+priv fn note(mut v: ui.View<Action>, id: str, text: str, body: f32, inks: Inks) {
+    let high = text_lines(text, body - 2.0 * ROW_PAD, 11.0) * DETAIL_LINE
     v.row(id, ui.Box { h: .Hug }.with_pad_xy(ROW_PAD, 2.0)) { mut v =>
-        v.text_box("text", text, .Fill, .Fixed(32.0), inks.detail)
+        v.text_box("text", text, .Fill, .Fixed(if high > 32.0 { high } else { 32.0 }), inks.detail)
     }
 }
 
-// A single line below a group that says what the group is for.
-priv fn caption(mut v: ui.View<Action>, id: str, text: str, inks: Inks) {
-    v.row(id, ui.Box { h: .Hug }.with_pad_xy(ROW_PAD, 2.0)) { mut v => v.text_box("text", text, .Fill, .Fixed(15.0), inks.detail) }
+// Says what the group above is for: one line, or more in a narrow form.
+priv fn caption(mut v: ui.View<Action>, id: str, text: str, body: f32, inks: Inks) {
+    let high = text_lines(text, body - 2.0 * ROW_PAD, 11.0) * DETAIL_LINE
+    v.row(id, ui.Box { h: .Hug }.with_pad_xy(ROW_PAD, 2.0)) { mut v => v.text_box("text", text, .Fill, .Fixed(high), inks.detail) }
 }
 
 priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.StyleId, inks: Inks) {
     if s.page == 5 {
         section(mut v, "icon-title", say(s, "App-Symbol"), inks)
         v.col("icon-group", ui.Box { style: group }) { mut v => icon_choices(s, mut v, g, inks) }
-        caption(mut v, "icon-note", say(s, "Gilt im Dock und im Programmumschalter, solange BloodPad läuft."), inks)
+        caption(mut v, "icon-note", say(s, "Gilt im Dock und im Programmumschalter, solange BloodPad läuft."), g.body, inks)
         section(mut v, "grid-title", say(s, "Raster & Titel"), inks)
         v.col("grid-group", ui.Box { style: group }) { mut v =>
             grid_row(s, mut v, g, inks)
@@ -316,9 +341,9 @@ priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.S
         }
         section(mut v, "button-title", say(s, "Symbolleiste"), inks)
         v.col("button-group", ui.Box { style: group }) { mut v =>
-            switch_row(s, mut v, "refresh", say(s, "Aktualisieren-Taste anzeigen"), "", s.refresh_button, .ToggleRefresh, inks)
+            switch_row(s, mut v, "refresh", say(s, "Aktualisieren-Taste anzeigen"), "", s.refresh_button, .ToggleRefresh, g.body, inks)
             divider(mut v, "after-refresh")
-            switch_row(s, mut v, "hide-settings", say(s, "Einstellungen-Taste ausblenden"), say(s, "Weiter erreichbar mit ⌘, oder im Menü BloodPad."), s.hide_settings_button, .ToggleSettingsButton, inks)
+            switch_row(s, mut v, "hide-settings", say(s, "Einstellungen-Taste ausblenden"), say(s, "Weiter erreichbar mit ⌘, oder im Menü BloodPad."), s.hide_settings_button, .ToggleSettingsButton, g.body, inks)
         }
     } else if s.page == 3 {
         v.col("identity", ui.Box { h: .Fixed(136.0), align: .Center, justify: .Center, gap: 2.0 }) { mut v =>
@@ -329,14 +354,14 @@ priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.S
         }
         section(mut v, "update-title", "Updates", inks)
         v.col("update-group", ui.Box { style: group }) { mut v =>
-            switch_row(s, mut v, "daily", say(s, "Täglich nach Updates suchen"), "", s.daily, .Automatic, inks)
+            switch_row(s, mut v, "daily", say(s, "Täglich nach Updates suchen"), "", s.daily, .Automatic, g.body, inks)
             divider(mut v, "after-daily")
             let result: str = if s.checking { say(s, "Prüfung läuft …") } else { say(s, s.result) }
-            if s.checking { v.row("check", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(ROW_PAD, 0.0)) { mut v => labels(mut v, say(s, "Softwareupdate"), result, inks) } }
-            else if s.newer { button_row(mut v, "release", say(s, "Softwareupdate"), result, say(s, "Öffnen …"), 88.0, .Release, inks) }
-            else { button_row(mut v, "check", say(s, "Softwareupdate"), result, say(s, "Jetzt prüfen"), 100.0, .Check, inks) }
+            if s.checking { v.row("check", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(ROW_PAD, 0.0)) { mut v => labels(mut v, say(s, "Softwareupdate"), result, g.body - 2.0 * ROW_PAD, inks) } }
+            else if s.newer { button_row(mut v, "release", say(s, "Softwareupdate"), result, say(s, "Öffnen …"), 88.0, .Release, g.body, inks) }
+            else { button_row(mut v, "check", say(s, "Softwareupdate"), result, say(s, "Jetzt prüfen"), 100.0, .Check, g.body, inks) }
         }
-        note(mut v, "stamp", say(s, if s.last > 0 { std.text.concat("Letzte Prüfung: ", s.stamp) } else { "Noch nicht geprüft" }), inks)
+        note(mut v, "stamp", say(s, if s.last > 0 { std.text.concat("Letzte Prüfung: ", s.stamp) } else { "Noch nicht geprüft" }), g.body, inks)
         if s.newer && s.notes.len > 0 {
             v.row("notes", ui.Box { h: .Hug }.with_pad_xy(ROW_PAD, 2.0)) { mut v =>
                 v.text_box("text", s.notes, .Fill, .Fixed(64.0), inks.detail)
@@ -347,19 +372,19 @@ priv fn form(s: Launcher, mut v: ui.View<Action>, g: SettingsLayout, group: ui.S
         v.col("key-group", ui.Box { style: group }) { mut v =>
             shortcut_row(s, mut v, g, inks)
             divider(mut v, "after-keys")
-            switch_row(s, mut v, "command-space", say(s, "Spotlight (⌘Leertaste) ersetzen"), say(s, "Beim Ausschalten bekommt Spotlight das Kürzel zurück."), s.command_space, .ToggleCommandSpace, inks)
+            switch_row(s, mut v, "command-space", say(s, "Spotlight (⌘Leertaste) ersetzen"), say(s, "Beim Ausschalten bekommt Spotlight das Kürzel zurück."), s.command_space, .ToggleCommandSpace, g.body, inks)
             if !(s.space_problem is .None) {
                 divider(mut v, "after-space")
-                button_row(mut v, "keyboard", say(s, "Kurzbefehle von macOS"), say(s, space_text(s.space_problem)), say(s, "Öffnen …"), 88.0, .KeyboardSettings, inks)
+                button_row(mut v, "keyboard", say(s, "Kurzbefehle von macOS"), say(s, space_text(s.space_problem)), say(s, "Öffnen …"), 88.0, .KeyboardSettings, g.body, inks)
             }
         }
-        caption(mut v, "key-note", say(s, "Öffnet BloodPad aus jeder App."), inks)
+        caption(mut v, "key-note", say(s, "Öffnet BloodPad aus jeder App."), g.body, inks)
         section(mut v, "app-title", "BloodPad", inks)
         v.col("app-group", ui.Box { style: group }) { mut v =>
-            if s.loading { v.row("scan", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(ROW_PAD, 0.0)) { mut v => labels(mut v, say(s, "App-Liste"), say(s, "Apps werden eingelesen …"), inks) } }
-            else { button_row(mut v, "scan", say(s, "App-Liste"), if s.incomplete { say(s, "Einige Ordner waren nicht lesbar.") } else { say(s, "Sucht nach neuen und entfernten Apps.") }, say(s, "Neu einlesen"), 100.0, .Refresh, inks) }
+            if s.loading { v.row("scan", ui.Box { h: .Fixed(SETTINGS_ROW), align: .Center }.with_pad_xy(ROW_PAD, 0.0)) { mut v => labels(mut v, say(s, "App-Liste"), say(s, "Apps werden eingelesen …"), g.body - 2.0 * ROW_PAD, inks) } }
+            else { button_row(mut v, "scan", say(s, "App-Liste"), if s.incomplete { say(s, "Einige Ordner waren nicht lesbar.") } else { say(s, "Sucht nach neuen und entfernten Apps.") }, say(s, "Neu einlesen"), 100.0, .Refresh, g.body, inks) }
             divider(mut v, "after-scan")
-            button_row(mut v, "quit", say(s, "BloodPad beenden"), say(s, "Der Kurzbefehl ist danach nicht mehr aktiv."), say(s, "Beenden"), 100.0, .Quit, inks)
+            button_row(mut v, "quit", say(s, "BloodPad beenden"), say(s, "Der Kurzbefehl ist danach nicht mehr aktiv."), say(s, "Beenden"), 100.0, .Quit, g.body, inks)
         }
     }
 }
@@ -431,6 +456,8 @@ pub fn settings_view(s: Launcher, mut v: ui.View<Action>) {
         shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: 0.50 })
     let sidebar = v.style(ui.Style { radius: PANEL_CORNER - SIDEBAR_GAP, squircle: true, bg: .Some(white(0.040)), border_w: 1.0, border: .Some(white(0.060)) })
     let group = v.style(ui.Style { radius: 12.0, squircle: true, bg: .Some(white(CARD)), border_w: 1.0, border: .Some(white(0.040)) })
+    let reset = s.page == 5 && looks_changed(s)
+    let below = g.body < 300.0
     let warning = s.damaged || s.write_error || s.conflict || s.icon_error
     v.row("settings", ui.Box { w: .Fixed(g.width), h: .Fixed(g.height), style: panel }) { mut v =>
         v.col("sidebar", ui.Box { w: .Fixed(g.side), h: .Fill, pad: ui.Insets.all(SIDEBAR_GAP) }) { mut v =>
@@ -447,16 +474,22 @@ pub fn settings_view(s: Launcher, mut v: ui.View<Action>) {
         v.col("body", ui.Box { w: .Fixed(g.body + g.pad * 2.0), h: .Fill }.with_pad_xy(g.pad, 0.0)) { mut v =>
             v.row("heading", ui.Box { h: .Fixed(SETTINGS_HEAD), align: .Center }) { mut v =>
                 v.text_box("title", say(s, page_title(s.page)), .Fill, .Fixed(22.0), inks.title)
-                if s.page == 5 && !g.compact && looks_changed(s) { push_button(mut v, "reset", say(s, "Standard wiederherstellen"), 184.0, .ResetLooks) }
+                if reset && !below { push_button(mut v, "reset", say(s, "Standard wiederherstellen"), RESET_WIDE, .ResetLooks) }
+            }
+            // Too narrow for both: the button gets its own line and stays in place while the form scrolls.
+            if reset && below {
+                v.row("reset-row", ui.Box { h: .Fixed(32.0), align: .Start, justify: .Center }) { mut v =>
+                    push_button(mut v, "reset", say(s, "Standard wiederherstellen"), smaller(RESET_WIDE, g.body), .ResetLooks)
+                }
             }
             if s.page == 2 {
                 if !s.hits.is_empty() {
                     v.col("hidden-group", ui.Box { style: group }) { mut v => hidden_rows(s, mut v, inks) }
                 }
                 note(mut v, "status", if warning || !s.hits.is_empty() { say(s, status_text(s)) }
-                    else { say(s, "Keine ausgeblendeten Apps. Rechtsklick auf eine App im Raster blendet sie aus.") }, inks)
+                    else { say(s, "Keine ausgeblendeten Apps. Rechtsklick auf eine App im Raster blendet sie aus.") }, g.body, inks)
             } else {
-                if warning { note(mut v, "status", say(s, status_text(s)), inks) }
+                if warning { note(mut v, "status", say(s, status_text(s)), g.body, inks) }
                 // One scroll position per category.
                 v.scroll(page_title(s.page), ui.Box { h: .Fill, gap: SETTINGS_GAP }) { mut v => form(s, mut v, g, group, inks) }
             }

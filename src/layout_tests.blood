@@ -206,7 +206,9 @@ test "the settings keep one left and one right edge in every category" {
             for (card, row) in rows {
                 let .Some(group) = scene.rect_of(form.child(card)) else { assert false; return }
                 let .Some(line) = scene.rect_of(form.child(card).child(row)) else { assert false; return }
-                assert group.w == g.body && group.x == box.x + g.side + g.pad && line.x == group.x && line.w == group.w && line.h == SETTINGS_ROW
+                assert group.w == g.body && group.x == box.x + g.side + g.pad && line.x == group.x && line.w == group.w
+                // Only a narrow form makes a row higher, for a text that needs more lines.
+                assert line.h == SETTINGS_ROW || (g.width < SETTINGS_WIDE && line.h > SETTINGS_ROW)
                 // What is set stands at the right edge, at the same distance in every row.
                 for control in ["switch", "change", "segments", "presets"] {
                     if row == "titles" && control == "segments" { continue }
@@ -270,5 +272,86 @@ test "a click reaches the switches, the close button and the background of the s
         scene.input(mut s, .Up { x: x, y: y })
         assert (s.refresh_button != before) == (step == 0)
         assert s.page == (if step < 2 { 5u32 } else { 0 })
+    }
+}
+
+test "restore defaults is there and works at every width of the window" {
+    for w: f32 in [320.0f32, 360.0, 420.0, 480.0, 599.0, 623.0, 624.0, 640.0, 1440.0] {
+        for english in 0..2u64 {
+            let scene = ui.Scene.open<Action>(2048, w, 700.0)
+            defer scene.close()
+            scene.prefer(.Instant)
+            let shell = ui.FakeShell {}
+            let s = launcher()
+            s.loading = false
+            s.english = english == 1
+            switch_page(mut s, 5)
+            s.show_titles = false
+            let _ = scene.step(s, mut shell, ui.OutlineText {})
+            let body = ui.key("pad").child("overlay").child("settings").child("body")
+            let beside = scene.rect_of(body.child("heading").child("reset"))
+            let found = if beside is .Some(_) { beside } else { scene.rect_of(body.child("reset-row").child("reset")) }
+            let .Some(r) = found else { assert false; return }
+            let .Some(box) = scene.rect_of(body) else { assert false; return }
+            let .Some(form) = scene.rect_of(body.child(page_title(5))) else { assert false; return }
+            // Whole, inside the form's edges, above what scrolls, and clear of the title.
+            assert r.w >= title_width(say(s, "Standard wiederherstellen")) && r.x >= box.x && r.x + r.w <= box.x + box.w && r.y + r.h <= form.y
+            if beside is .Some(_) { assert r.x - box.x >= 100.0 + 12.0 }
+            scene.input(mut s, .Down { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 })
+            scene.input(mut s, .Up { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 })
+            assert s.show_titles && !looks_changed(s)
+            scene.invalidate()
+            let _ = scene.step(s, mut shell, ui.OutlineText {})
+            assert scene.rect_of(body.child("heading").child("reset")) is .None && scene.rect_of(body.child("reset-row")) is .None
+        }
+    }
+}
+
+test "no text of the settings is wider or higher than its room" {
+    for w: f32 in [320.0f32, 400.0, 480.0, 560.0, 600.0, 620.0, 640.0, 660.0, 680.0, 700.0, 720.0, 744.0, 1440.0] {
+        for english in 0..2u64 {
+            let scene = ui.Scene.open<Action>(2048, w, 900.0)
+            defer scene.close()
+            scene.prefer(.Instant)
+            let shell = ui.FakeShell {}
+            let s = launcher()
+            s.loading = false
+            s.english = english == 1
+            s.space_problem = .Refused
+            s.result = "Keine neue stabile Version."
+            for (page, parent, id, text, size) in [
+                (5u32, "", "icon-note", "Gilt im Dock und im Programmumschalter, solange BloodPad läuft.", 11.0f32),
+                (5, "grid-group", "grid-size", "Rastergröße", 13.0),
+                (5, "grid-group", "titles", "App-Titel anzeigen", 13.0),
+                (5, "button-group", "refresh", "Aktualisieren-Taste anzeigen", 13.0),
+                (5, "button-group", "hide-settings", "Einstellungen-Taste ausblenden", 13.0),
+                (5, "button-group", "hide-settings", "Weiter erreichbar mit ⌘, oder im Menü BloodPad.", 11.0),
+                (1, "", "key-note", "Öffnet BloodPad aus jeder App.", 11.0),
+                (1, "key-group", "keys", "BloodPad öffnen", 13.0),
+                (1, "key-group", "command-space", "Spotlight (⌘Leertaste) ersetzen", 13.0),
+                (1, "key-group", "command-space", "Beim Ausschalten bekommt Spotlight das Kürzel zurück.", 11.0),
+                (1, "key-group", "keyboard", "⌘Leertaste ist belegt. Hier freigeben, dann erneut versuchen.", 11.0),
+                (1, "app-group", "scan", "Sucht nach neuen und entfernten Apps.", 11.0),
+                (1, "app-group", "quit", "Der Kurzbefehl ist danach nicht mehr aktiv.", 11.0),
+                (3, "update-group", "daily", "Täglich nach Updates suchen", 13.0),
+                (3, "update-group", "check", "Keine neue stabile Version.", 11.0),
+                (2, "", "status", "Keine ausgeblendeten Apps. Rechtsklick auf eine App im Raster blendet sie aus.", 11.0)] {
+                switch_page(mut s, page)
+                scene.invalidate()
+                let _ = scene.step(s, mut shell, ui.OutlineText {})
+                let body = ui.key("pad").child("overlay").child("settings").child("body")
+                let form = if page == 2 { body } else { body.child(page_title(page)) }
+                let row = if parent.len > 0 { form.child(parent).child(id) } else { form.child(id) }
+                let node = if parent.len == 0 { row.child("text") } else { row.child("labels").child(if size == 11.0 { "help" } else { "name" }) }
+                // A narrow form leaves out the name beside the shortcuts.
+                if id == "keys" && settings_layout(w, 900.0).body < 330.0 { assert scene.rect_of(node) is .None; continue }
+                let .Some(r) = scene.rect_of(node) else { assert false; return }
+                let .Some(whole) = scene.rect_of(row) else { assert false; return }
+                let line = if size == 11.0 { DETAIL_LINE } else { 18.0f32 }
+                let lines = wrap_title(say(s, text), r.w * 13.0 / size, ALL_LINES)
+                for part in lines { assert title_width(part) * size / 13.0 <= r.w + 0.01 }
+                assert lines.len().to_f32() * line <= r.h && r.y >= whole.y && r.y + r.h <= whole.y + whole.h
+            }
+        }
     }
 }
