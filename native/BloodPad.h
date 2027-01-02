@@ -48,6 +48,9 @@ int32_t bp_symbol(uint32_t index, uint8_t *out, size_t capacity);
 int32_t bp_pixels(const uint8_t *path, size_t length, uint8_t *out, size_t capacity);
 // Same picture in side x side pixels, 16 to 512. Ask for the size that is drawn.
 int32_t bp_tile(const uint8_t *path, size_t length, uint32_t side, uint8_t *out, size_t capacity);
+// Main thread. Draws the tiles of these records (path, side as text) on all cores. The next bp_tile for each
+// of them hands its picture out. Returns how many are ready and drops what was left of the last call.
+uint64_t bp_tiles(const BPData *wanted);
 // Main thread single-flight adapter to bp_open. State 0 pending, 1 OK, -1 failed.
 int32_t bp_launch(const uint8_t *path, size_t length);
 int32_t bp_launch_state(void);

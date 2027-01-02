@@ -32,6 +32,7 @@ pub extern service MacApps {
     fn symbol(index: u32, mut out: [u8]) -> i32 = "bp_symbol"
     fn pixels(path: [u8], mut out: [u8]) -> i32 = "bp_pixels"
     fn tile(path: [u8], side: u32, mut out: [u8]) -> i32 = "bp_tile"
+    fn tiles(wanted: std.ffi.Ptr<()>) -> u64 = "bp_tiles"
     fn digest(data: std.ffi.Ptr<()>) -> u64 = "bp_digest"
     fn forget() = "bp_forget"
     fn fade(alpha: f32) = "bp_fade"

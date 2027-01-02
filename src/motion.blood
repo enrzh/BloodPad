@@ -49,6 +49,8 @@ pub struct Flow {
     mark_folder: str = ""
     // The last icon check protected pictures that only a transition or a drag shows.
     crowded: bool = false
+    // The display calls for the next frame.
+    live: bool = false
 }
 
 pub fn flow() -> Flow {

@@ -490,6 +490,35 @@ static void checkTileSizes(NSString *app) {
     CHECK(!bp_tile(PATH(app), 0, pixels, sizeof pixels) && !bp_tile(NULL, 0, 64, pixels, sizeof pixels));
 }
 
+// Drawn ahead on all cores, every tile is the same picture as one drawn alone, and is handed out once.
+static void checkPreparedTiles(NSString *root) {
+    BPData *wanted = bp_records();
+    NSMutableArray *paths = [NSMutableArray array];
+    for (int i = 0; i < 12; i++) {
+        [paths addObject:fixture(root, [NSString stringWithFormat:@"Tiles/%d.app", i], @{})];
+        bp_add(wanted, PATH(paths[i]), PATH(@"64"), PATH(@""));
+        bp_add(wanted, PATH(paths[i]), PATH(@"128"), PATH(@""));
+    }
+    // Twice the same, a size out of range and what is no app.
+    bp_add(wanted, PATH(paths[0]), PATH(@"64"), PATH(@""));
+    bp_add(wanted, PATH(paths[0]), PATH(@"8"), PATH(@""));
+    bp_add(wanted, PATH(root), PATH(@"64"), PATH(@""));
+    bp_add(wanted, PATH(@"relative"), PATH(@"64"), PATH(@""));
+    static uint8_t alone[24][128*128*4], ahead[128*128*4];
+    for (int i = 0; i < 24; i++) CHECK(bp_tile(PATH(paths[i/2]), i%2 ? 128 : 64, alone[i], sizeof alone[i]));
+    CHECK(bp_tiles(wanted) == 24);
+    for (int i = 0; i < 24; i++) {
+        size_t side = i%2 ? 128 : 64, bytes = side*side*4;
+        memset(ahead, 0xa5, sizeof ahead);
+        CHECK(!bp_tile(PATH(paths[i/2]), (uint32_t)side, ahead, bytes - 1) && ahead[0] == 0xa5);
+        CHECK(bp_tile(PATH(paths[i/2]), (uint32_t)side, ahead, bytes) && !memcmp(ahead, alone[i], bytes));
+    }
+    // Handed out means gone: now the missing app counts again.
+    CHECK([NSFileManager.defaultManager removeItemAtPath:[root stringByAppendingPathComponent:@"Tiles"] error:NULL]);
+    CHECK(!bp_tile(PATH(paths[0]), 64, ahead, sizeof ahead) && bp_tiles(wanted) == 0 && bp_tiles(NULL) == 0);
+    bp_release(wanted);
+}
+
 extern NSImage *BPDockIcon(uint32_t);
 static void checkDockIcon(void) {
     for (uint32_t i = 0; i < 4; i++) {
@@ -1012,6 +1041,7 @@ int main(void) {
         checkMenuBarApps(root);
         checkSearchKeys(root);
         checkTileSizes(app);
+        checkPreparedTiles(root);
         uint8_t pixels[128*128*4] = {0};
         CHECK(!bp_pixels(PATH(app), pixels, sizeof pixels - 1));
         CHECK(bp_pixels(PATH(app), pixels, sizeof pixels));

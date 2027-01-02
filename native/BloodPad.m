@@ -322,8 +322,8 @@ BPData *bp_scan(const uint8_t *root, size_t length) {
                 return !failed;
             }];
         if (!files) return NULL;
-        NSMutableArray *rows = [NSMutableArray array];
-        NSMutableSet *seen = [NSMutableSet set];
+        NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+        NSMutableArray<NSString *> *paths = [NSMutableArray array];
         for (NSURL *url in files) @autoreleasepool {
             if (![url.pathExtension.lowercaseString isEqual:@"app"]) continue;
             [files skipDescendants];
@@ -335,11 +335,23 @@ BPData *bp_scan(const uint8_t *root, size_t length) {
             NSString *appPath = [path stringByAppendingPathComponent:
                 url.relativePath.precomposedStringWithCanonicalMapping];
             if (![appPath isEqual:raw] && ![fm fileExistsAtPath:appPath]) appPath = raw;
-            [seen addObject:appPath];
-            id row = parsedApp(url, appPath);
-            if (row != NSNull.null) [rows addObject:row];
+            [urls addObject:url];
+            [paths addObject:appPath];
         }
-        if (!failed) forgetMissing(path, seen);
+        // Reading the bundles takes most of the time. All cores share it.
+        NSMutableArray *rows = [NSMutableArray array];
+        if (!failed) {
+            NSMutableArray *found = [NSMutableArray array];
+            for (NSUInteger i = 0; i < urls.count; i++) [found addObject:NSNull.null];
+            dispatch_apply(urls.count, DISPATCH_APPLY_AUTO, ^(size_t i) {
+                @autoreleasepool {
+                    id row = parsedApp(urls[i], paths[i]);
+                    @synchronized (found) { found[i] = row; }
+                }
+            });
+            for (id row in found) if (row != NSNull.null) [rows addObject:row];
+            forgetMissing(path, [NSSet setWithArray:paths]);
+        }
         return failed ? NULL : snapshot(rows);
     }
 }
@@ -448,10 +460,10 @@ BPData *bp_result(const BPData *task) {
 }
 
 // Draws into exactly side x side pixels. AppKit picks the closest representation,
-// so no larger bitmap stays behind.
+// so no larger bitmap stays behind. Any thread, as long as no other one uses the same image.
 static int32_t imagePixels(NSImage *icon, int side, uint8_t *out, size_t capacity) {
     @autoreleasepool {
-        if (!NSThread.isMainThread || !out || capacity < (size_t)side*side*4) return 0;
+        if (!out || capacity < (size_t)side*side*4) return 0;
         NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
             pixelsWide:side pixelsHigh:side bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
             isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bitmapFormat:0
@@ -478,10 +490,58 @@ static int32_t imagePixels(NSImage *icon, int side, uint8_t *out, size_t capacit
     }
 }
 
+// Pictures drawn ahead, until bp_tile hands them out.
+static NSMutableDictionary<NSString *, NSData *> *preparedTiles;
+static NSString *tileKey(NSString *file, uint32_t side) { return [NSString stringWithFormat:@"%u %@", side, file]; }
+
+// Draws many pictures at once on all cores. AppKit gives out the images here on the main thread,
+// and every one is drawn by a single thread only.
+uint64_t bp_tiles(const BPData *wanted) {
+    if (!NSThread.isMainThread || !wanted) return 0;
+    @autoreleasepool {
+        NSMutableArray<NSString *> *keys = [NSMutableArray array], *files = [NSMutableArray array];
+        NSMutableArray *icons = [NSMutableArray array], *tiles = [NSMutableArray array];
+        for (NSDictionary *row in (__bridge NSArray *)wanted) {
+            NSData *bytes = row[@0];
+            NSString *file = absolutePath(bytes.bytes, bytes.length);
+            uint32_t side = (uint32_t)[[NSString alloc] initWithData:row[@1] encoding:NSUTF8StringEncoding].intValue;
+            if (side < 16 || side > 512 || !file) continue;
+            NSImage *icon = [NSWorkspace.sharedWorkspace iconForFile:file];
+            NSString *key = tileKey(file, side);
+            if (!icon || [keys containsObject:key]) continue;
+            [keys addObject:key];
+            [files addObject:file];
+            // The same app in two sizes must not share one image between two threads.
+            [icons addObject:[icon copy]];
+            [tiles addObject:[NSMutableData dataWithLength:(NSUInteger)side*side*4]];
+        }
+        int32_t *done = calloc(keys.count + 1, sizeof *done);
+        if (!done) return 0;
+        dispatch_apply(keys.count, DISPATCH_APPLY_AUTO, ^(size_t i) {
+            NSMutableData *tile = tiles[i];
+            @autoreleasepool { if (!application(files[i])) return; }
+            done[i] = imagePixels(icons[i], (int)sqrt(tile.length / 4.0), tile.mutableBytes, tile.length);
+        });
+        // What nobody took from the last call is no longer wanted.
+        preparedTiles = [NSMutableDictionary dictionary];
+        for (NSUInteger i = 0; i < keys.count; i++) if (done[i]) preparedTiles[keys[i]] = tiles[i];
+        free(done);
+        return preparedTiles.count;
+    }
+}
+
 int32_t bp_tile(const uint8_t *path, size_t length, uint32_t side, uint8_t *out, size_t capacity) {
     @autoreleasepool {
         NSString *file = absolutePath(path, length);
-        if (side < 16 || side > 512 || !NSThread.isMainThread || !application(file)) return 0;
+        if (side < 16 || side > 512 || !NSThread.isMainThread || !file) return 0;
+        NSString *key = tileKey(file, side);
+        NSData *ready = preparedTiles[key];
+        if (ready && out && capacity >= ready.length) {
+            memcpy(out, ready.bytes, ready.length);
+            [preparedTiles removeObjectForKey:key];
+            return 1;
+        }
+        if (!application(file)) return 0;
         return imagePixels([NSWorkspace.sharedWorkspace iconForFile:file], (int)side, out, capacity);
     }
 }
@@ -751,6 +811,7 @@ int32_t bp_badge(uint32_t style) {
 }
 
 int32_t bp_badge_pixels(uint32_t style, uint8_t *out, size_t capacity) {
+    if (!NSThread.isMainThread) return 0;
     @autoreleasepool { return imagePixels(appIcon(style), 128, out, capacity); }
 }
 

@@ -1,8 +1,14 @@
 namespace bloodpad
 
+/// Whether the next frame differs from this one without any input. Only then the display has to call for frames.
+pub fn in_motion(s: Launcher) -> bool { flowing(s) || s.flow.held || s.slide != 0 || s.drag.active }
+
+// The pad rests most of the time. Without motion the loop sleeps until an event instead of waking with every refresh.
 priv fn paint(mut sh: ui.Window, mut scene: ui.Scene<Action>, mut s: Launcher) needs { ui.WindowHost } {
     let kind = scene.step_host(s, mut sh)
-    let _ = sh.present(mut scene, kind, true)
+    let live = in_motion(s) || scene.wants_frame()
+    if !(kind is .Idle) || live != s.flow.live || sh.has_pending_submit() { let _ = sh.present(mut scene, kind, live) }
+    s.flow.live = live
     s.dirty = false
 }
 
@@ -42,8 +48,23 @@ priv fn reduced_motion() -> bool needs { MacApps } {
 // Draw what is missing and let go of the rest beyond the budget.
 priv fn load_icons(mut sh: ui.Window, mut s: Launcher) needs { ui.WindowHost, MacApps } {
     let wanted = wanted_icons(s)
+    prepare_icons(s, wanted)
     fetch_icons(mut sh, mut s, wanted, wanted.len())
     for id in trim_icons(mut s, MacApps.ticks()) { sh.release_image(id) }
+}
+
+// A whole page of missing pictures is drawn at once.
+priv fn prepare_icons(s: Launcher, wanted: [Want]) needs { MacApps } {
+    let missing: u64 = 0
+    for want in wanted { if !has_icon(s.icons, want) { missing += 1 } }
+    if missing < 2 { return }
+    let rows = MacApps.records()
+    for want in wanted {
+        if has_icon(s.icons, want) { continue }
+        MacApps.add(rows, std.bytes.of_str(want.path), std.bytes.of_str(count_text(want.side.to_u64())), std.bytes.of_str(""))
+    }
+    let _ = MacApps.tiles(rows)
+    MacApps.release(rows)
 }
 
 // One picture of a neighbouring page. False when nothing is missing or the budget is full.

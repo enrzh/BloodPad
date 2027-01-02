@@ -179,6 +179,7 @@ Declared in [`native/BloodPad.h`](native/BloodPad.h). Input paths are absolute U
 | `bp_digest` | Fingerprint of a snapshot, independent of order. 0 only for NULL. |
 | `bp_forget` | Drops remembered bundles so the next scans read everything again. |
 | `bp_tile`, `bp_pixels` | Main thread. System icon as RGBA8 at the requested size, 16 to 512 pixels. `bp_pixels` is fixed at 128. |
+| `bp_tiles` | Main thread. Draws the tiles of records with path and size on all cores, and `bp_tile` then hands each one out once. Returns how many are ready. |
 | `bp_icon` | Main thread. System icon as PNG in row 0, field 3. NULL on failure. The pixel size is not guaranteed. |
 | `bp_symbol` | Main thread. System symbol as 64 × 64 RGBA8. |
 | `bp_open` | Main thread. 0 rejects without a callback. 1 promises exactly one callback on the main queue; keep the context valid until then. Error text is valid only during the callback. Success does not confirm that the app took focus. |
