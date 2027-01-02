@@ -70,7 +70,7 @@ test "a grid size never moves the search field, the buttons, the page dots or th
     }
 }
 
-test "a grid size never moves the title or the top of an open folder" {
+test "a grid size never moves the title, the top or the page dots of an open folder" {
     let sheet = ui.key("pad").child("sheet")
     for (w, h) in ANCHOR_SCREENS {
         let s = anchored(w, h, true)
@@ -80,6 +80,7 @@ test "a grid size never moves the title or the top of an open folder" {
         let shell = ui.FakeShell {}
         let title: f32 = 0.0
         let top: f32 = 0.0
+        let dots = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
         for i in 0..ANCHOR_GRIDS.len() {
             let (c, r) = ANCHOR_GRIDS[i]
             choose_grid(mut s, c, r, !grid_preset(c, r))
@@ -90,8 +91,13 @@ test "a grid size never moves the title or the top of an open folder" {
             let tray = rect_drawn(scene, sheet.child("tray"))
             let g = desktop_layout(s, w, h)
             assert level(tray.y, g.margin + g.band - TRAY_PAD)
-            if i == 0 { title = name.y; top = tray.y }
+            // Every size needs a second page here, so the dots are really there.
+            assert page_count(s) > 1
+            let pages = rect_drawn(scene, sheet.child("footer").child("pages"))
+            if i == 0 { title = name.y; top = tray.y; dots = pages }
             assert level(name.y, title) && level(tray.y, top)
+            assert level(pages.y, dots.y) && level(pages.h, dots.h) && level(pages.x + pages.w * 0.5, dots.x + dots.w * 0.5)
+            assert tray.y + tray.h <= pages.y + 0.02
         }
     }
 }
