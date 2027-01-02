@@ -22,9 +22,9 @@ test "settings round trip preserves hidden identity, switches and missing apps" 
         assert next.hidden.len() == 1
         next.query = "two"
         publish(mut next, [app("org.one", "/New.app", "Two")], false)
-        assert next.hits.is_empty() && next.hidden[0].name == "Two"
+        assert next.hits.len() == 1 && is_hidden(next, next.hits[0].key) && next.hidden[0].name == "Two"
         unhide(mut next, 0)
-        assert next.hits.is_empty()
+        assert next.hits.len() == 1 && next.hidden.len() == 1 && is_hidden(next, next.hits[0].key)
         next.page = 2
         refilter(mut next)
         assert next.hits.len() == 1

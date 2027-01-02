@@ -155,7 +155,8 @@ pub fn menu_moves(s: Launcher) -> std.Vec<Move> {
     let moves = std.Vec.new<Move>()
     if s.damaged || s.selected >= s.hits.len() { return moves }
     let key = s.hits[s.selected].key.clone()
-    if key.starts_with("folder:") { return moves }
+    // A hidden app would vanish into its new folder.
+    if key.starts_with("folder:") || is_hidden(s, key) { return moves }
     let rows = ordered_apps(s)
     for row in rows {
         if !row.key.starts_with("folder:") { continue }
@@ -176,7 +177,7 @@ pub fn menu_moves(s: Launcher) -> std.Vec<Move> {
 pub fn move_selected(mut s: Launcher, target: str) {
     if s.page != 0 || s.damaged || s.editing_order || s.selected >= s.hits.len() { return }
     let source = s.hits[s.selected].key.clone()
-    if source.starts_with("folder:") || source == target { return }
+    if source.starts_with("folder:") || source == target || is_hidden(s, source) { return }
     remember_order(mut s)
     // A folder that loses its second to last app closes like any other.
     if s.folder.len > 0 {

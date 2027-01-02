@@ -22,7 +22,7 @@ Das Ziel ist ein kurzer Ablauf. Ich öffne BloodPad, tippe den Anfang eines App-
 
 ## 3. Ausblenden, Einstellungen und Aktualisieren · 1–2 Arbeitstage
 
-- Rechtsklick auf ein Icon → „Aus BloodPad ausblenden“. Entferne die App sofort aus Raster, Suche und Tastaturauswahl. Die App bleibt auf dem Mac an ihrem Ort. Verändere weder Finder-Sichtbarkeit noch Dock oder App-Dateien.
+- Rechtsklick auf ein Icon → „Aus BloodPad ausblenden“. Entferne die App sofort aus Raster und Ordnern. Nur eine Suche zeigt sie noch, halb durchsichtig hinter allen anderen Treffern, und öffnet sie wie jede andere App. Die App bleibt auf dem Mac an ihrem Ort. Verändere weder Finder-Sichtbarkeit noch Dock oder App-Dateien.
 - Speichere ausgeblendete Apps lokal und dauerhaft, bevorzugt über die Bundle-ID, sonst über einen stabilen Ersatzschlüssel. Speichere getrennt vom erneuerbaren App-Katalog. Eine Änderung am Icon-Cache darf die Liste nie leeren.
 - Ausschließlich unter Einstellungen → Ausgeblendete Apps kann ich eine App wieder einblenden. Zeige Name, Icon und „Einblenden“. Fehlende Apps bleiben vorgemerkt. Ein Scan, Neustart, Update oder eine Neuinstallation mit gleicher Bundle-ID darf sie nicht automatisch einblenden. Bei beschädigten Einstellungen keine stille Rücksetzung.
 - Oben rechts stehen ein dauerhaft erreichbares Zahnrad und optional ein kompakter Aktualisieren-Button. „Aktualisieren-Button anzeigen“ ist in den Einstellungen schaltbar, standardmäßig an. Die Auswahl gilt sofort und bleibt nach Neustart erhalten. „Apps neu einlesen“ bleibt in den Einstellungen immer verfügbar.

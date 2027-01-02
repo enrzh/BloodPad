@@ -593,7 +593,7 @@ priv fn run_launcher() -> u8 needs { ui.WindowHost, MacApps } {
                 }
                 MacApps.menu_moves(rows)
                 MacApps.release(rows)
-                context_result(mut s, MacApps.menu(if s.damaged { 0 } else { 1 }), moves)
+                context_result(mut s, MacApps.menu(if can_hide(s) { 1 } else { 0 }), moves)
                 scene.invalidate()
                 if MacApps.active() != 0 { ui.dispatch(mut scene, mut s, Action.Focus) }
             }

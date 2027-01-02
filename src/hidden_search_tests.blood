@@ -1,0 +1,172 @@
+namespace bloodpad
+
+// Apps in the grid and in a folder. Two are hidden, one of them in the folder, and one hidden app is gone.
+priv fn pad() -> Launcher {
+    let s = launcher()
+    fit_desktop(mut s, 1440.0, 900.0)
+    publish(mut s, [app("a", "/A.app", "Tool A"), app("b", "/B.app", "My Tool"), app("c", "/C.app", "Mail"),
+        app("x", "/X.app", "Tool"), app("y", "/Y.app", "Old Tool")], false)
+    let keys = std.Vec.new<str>()
+    keys.push("id:b")
+    keys.push("id:c")
+    keys.push("id:y")
+    s.groups.push(Folder { key: "folder:t", title: "Tools", members: move keys })
+    s.order.push("folder:t")
+    s.hidden.push(app("x", "/X.app", "Tool"))
+    s.hidden.push(app("y", "/Y.app", "Old Tool"))
+    s.hidden.push(app("gone", "/Gone.app", "Tool Gone"))
+    look_for(mut s, "")
+    s
+}
+
+priv fn look_for(mut s: Launcher, text: str) {
+    s.query = text.clone()
+    refilter(mut s)
+    rest_flow(mut s)
+    s.dirty = false
+}
+
+priv fn shows(s: Launcher, keys: [str]) -> bool {
+    if s.hits.len() != keys.len() { return false }
+    for i in 0..keys.len() { if s.hits[i].key != keys[i] { return false } }
+    true
+}
+
+priv fn frame_of(k: u64) -> ui.Id {
+    let track = ui.key("pad").child("content").child("grid").child("track")
+    ui.Id.index(ui.Id.index(ui.Id.index(track, 0).child("page"), k), k).child("frame")
+}
+
+priv fn style_of(scene: ui.Scene<Action>, id: ui.Id) -> ui.Style {
+    let node = scene.slab.v.decl.find(id)
+    assert node is .Some(_)
+    scene.slab.shown.style[(node ?? 0u32).to_u64()]
+}
+
+priv fn rect_at(scene: ui.Scene<Action>, id: ui.Id) -> ui.Rect {
+    let found = scene.rect_of(id)
+    assert found is .Some(_)
+    found ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+priv fn white_of(c: Option<ui.Color>) -> f32 { (c ?? ui.Color.srgb(0, 0, 0, 0.0)).a }
+
+test "without a query hidden apps stay out of the grid and its folders" {
+    let s = pad()
+    assert shows(s, ["folder:t", "id:a"])
+    look_for(mut s, "tool")
+    look_for(mut s, "")
+    assert shows(s, ["folder:t", "id:a"])
+    enter_folder(mut s, "folder:t")
+    assert shows(s, ["id:b", "id:c"])
+}
+
+test "a query finds hidden apps after every visible result" {
+    let s = pad()
+    look_for(mut s, "tool")
+    assert shows(s, ["id:a", "id:b", "folder:t", "id:x", "id:y"])
+    assert !is_hidden(s, "id:a") && !is_hidden(s, "id:b") && !is_hidden(s, "folder:t") && is_hidden(s, "id:x") && is_hidden(s, "id:y")
+    look_for(mut s, "old")
+    assert shows(s, ["id:y"])
+    // An app that is gone can't be opened, and other names find nothing hidden.
+    look_for(mut s, "gone")
+    assert s.hits.is_empty()
+    look_for(mut s, "mail")
+    assert shows(s, ["id:c"])
+    // Closing empties the query, and the hidden apps go with it.
+    look_for(mut s, "tool")
+    let _ = settle_hidden(mut s)
+    assert shows(s, ["folder:t", "id:a"])
+}
+
+test "hidden results are half transparent, their selector is not" {
+    assert HIDDEN_OPACITY == 0.5
+    for titles in [true, false] {
+        let s = pad()
+        s.show_titles = titles
+        look_for(mut s, "tool")
+        let scene = ui.Scene.open<Action>(4096, 1440.0, 900.0)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        for chosen in [0u64, 3] {
+            s.selected = chosen
+            scene.invalidate()
+            let _ = scene.step(s, mut shell, ui.OutlineText {})
+            for k in 0..5u64 {
+                let art = frame_of(k).child("art")
+                let faint = k >= 3
+                assert (scene.rect_of(art.child("veiled")) is .Some(_)) == faint
+                if faint { assert style_of(scene, art.child("veiled")).opacity == 0.5 }
+                if titles { assert style_of(scene, frame_of(k).child("name")).opacity == (if faint { 0.5f32 } else { 1.0f32 }) }
+                let back = style_of(scene, art)
+                assert back.opacity == 1.0 && style_of(scene, frame_of(k)).opacity == 1.0
+                assert white_of(back.bg) == selector_fill(k == chosen, false) && white_of(back.hover_bg) == selector_fill(k == chosen, true)
+            }
+            // The picture sits in the same place as in a visible tile.
+            let plain = rect_at(scene, frame_of(0).child("art"))
+            let art = rect_at(scene, frame_of(3).child("art"))
+            let inner = rect_at(scene, frame_of(3).child("art").child("veiled"))
+            assert plain.y == art.y && plain.w == art.w && plain.h == art.h
+            assert inner.x == art.x && inner.y == art.y && inner.w == art.w && inner.h == art.h
+        }
+    }
+}
+
+test "Return, a click and Open start a hidden result like a visible one" {
+    for index in [0u64, 3] {
+        for way in 0..3u64 {
+            let s = pad()
+            look_for(mut s, "tool")
+            if way == 0 {
+                for _i in 0..index { navigate(mut s, 0xf703) }
+                navigate(mut s, 13)
+            } else if way == 1 {
+                let scene = ui.Scene.open<Action>(4096, 1440.0, 900.0)
+                defer scene.close()
+                ui.dispatch(mut scene, mut s, Action.Pick { index: index })
+            } else {
+                s.selected = index
+                switch_page(mut s, 4)
+                context_choice(mut s, 1)
+            }
+            assert s.request && s.selected == index && s.page == 0 && s.query == "tool"
+            assert s.hits[s.selected].path == (if index == 0 { "/A.app" } else { "/X.app" })
+            // Opening never brings the app back into the grid.
+            assert s.hidden.len() == 3 && !s.save && !s.editing_hidden
+        }
+    }
+}
+
+test "the menu of a hidden result neither hides it again nor moves it" {
+    provide { MacApps } {
+        let s = pad()
+        look_for(mut s, "tool")
+        assert can_hide(s) && !menu_moves(s).is_empty()
+        s.selected = 2
+        assert !can_hide(s)
+        s.selected = 3
+        assert !can_hide(s) && menu_moves(s).is_empty()
+        switch_page(mut s, 4)
+        context_choice(mut s, 2)
+        assert s.page == 0 && s.hidden.len() == 3 && !s.save && !s.editing_hidden
+        move_selected(mut s, "folder:t")
+        assert !s.save && !s.editing_order && s.groups[0].members.len() == 3
+        // A visible result that gets hidden moves behind the others and stays in reach.
+        s.selected = 0
+        switch_page(mut s, 4)
+        context_choice(mut s, 2)
+        saved(mut s, true)
+        assert s.hidden.len() == 4 && shows(s, ["id:b", "folder:t", "id:x", "id:a", "id:y"])
+        let data = encode_settings(s)
+        let copy = launcher()
+        assert decode_settings(mut copy, data) && copy.hidden.len() == 4
+        MacApps.release(data)
+        // The settings bring an app back, and the same search shows it as usual.
+        switch_page(mut s, 2)
+        unhide(mut s, 0)
+        saved(mut s, true)
+        switch_page(mut s, 0)
+        assert !is_hidden(s, "id:x") && shows(s, ["id:x", "id:b", "folder:t", "id:a", "id:y"])
+    }
+}

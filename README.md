@@ -24,7 +24,7 @@ BloodPad is written in Blood, with a thin Objective-C bridge to AppKit. No accou
 - **Drag and drop.** Arrange apps freely, within a page or across pages.
 - **Fluid paging.** Trackpad swipes, mouse wheel, page dots and arrow keys all work.
 - **Full keyboard control.** Find and open any app without touching the mouse.
-- **Hidden apps.** Right-click an app to keep it out of the grid and search.
+- **Hidden apps.** Right-click an app to keep it out of the grid and its folders. A search still finds it, half transparent and after all other results, and opens it like any other app.
 - **Optional global shortcut.** ⌃⌥B or ⌃⌥P, or ⌘Space in place of Spotlight. All off by default.
 - **Settings that look like macOS.** A frosted panel with a sidebar, grouped rows, switches and segmented controls. **Restore Defaults** resets the appearance page only.
 - **Light and quick.** A 3.9 MB app. About 50 MB of memory while hidden, and next to no work while nothing moves. See [Performance](#performance).

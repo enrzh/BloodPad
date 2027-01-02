@@ -44,7 +44,7 @@ test "failed hide restores search results with warning" {
     s.query = "on"
     s.page = 4
     hide_current(mut s)
-    assert s.hits.is_empty()
+    assert s.hits.len() == 1 && s.hits[0].key == "id:org.one" && is_hidden(s, "id:org.one")
     saved(mut s, false)
     assert s.write_error && s.hidden.is_empty() && s.hits.len() == 1
     assert s.hits[0].name == "One" && s.query == "on"

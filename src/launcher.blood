@@ -148,7 +148,12 @@ pub fn launcher() -> Launcher {
     Launcher { badges: std.Vec.new<ui.ImageId>(), extensions: std.Vec.new<ExtraRecord>(), palette: std.Vec.new<u8>(), groups: std.Vec.new<Folder>(), before_groups: std.Vec.new<Folder>(), titles: std.Vec.new<TitleKeys>(), order: std.Vec.new<str>(), before_order: std.Vec.new<str>(), symbols: std.Vec.new<ui.ImageId>(), wallpaper: ui.ImageId.none(), before_edit: std.Vec.new<App>(), hidden: std.Vec.new<App>(), apps: std.Vec.new<App>(), hits: std.Vec.new<App>(), icons: std.Vec.new<Icon>(), flow: flow() }
 }
 
-// The grid, or what a query finds: apps, including those in folders, and then folders by title.
+pub fn is_hidden(s: Launcher, key: str) -> bool {
+    for row in s.hidden { if row.key == key { return true } }
+    false
+}
+
+// The grid, or what a query finds: apps, including those in folders, then folders by title, then hidden apps.
 priv fn results(s: Launcher, hidden: [str]) -> std.Vec<App> {
     if s.query.len == 0 { return search(ordered_apps(s), hidden, "") }
     let rows = search(s.apps, hidden, s.query)
@@ -161,6 +166,11 @@ priv fn results(s: Launcher, hidden: [str]) -> std.Vec<App> {
         tiles.push(move tile)
     }
     for row in search(tiles, hidden, s.query) { rows.push(row.clone()) }
+    // Only installed ones: s.hidden also remembers apps that are gone.
+    let veiled = std.Vec.new<App>()
+    for row in s.apps { if contains_key(hidden, row.key) { veiled.push(row.clone()) } }
+    let none = std.Vec.new<str>()
+    for row in search(veiled, none, s.query) { rows.push(row.clone()) }
     rows
 }
 
@@ -561,9 +571,14 @@ pub fn context_result(mut s: Launcher, choice: i32, moves: [Move]) {
     if index < moves.len() { move_selected(mut s, moves[index].key) }
 }
 
+/// Whether the context menu offers to hide the selected app. One found by a search can be hidden already.
+pub fn can_hide(s: Launcher) -> bool {
+    !s.damaged && s.selected < s.hits.len() && !s.hits[s.selected].key.starts_with("folder:") && !is_hidden(s, s.hits[s.selected].key)
+}
+
 pub fn hide_current(mut s: Launcher) {
-    if s.page != 4 || s.selected >= s.hits.len() || s.damaged { return }
-    if s.hits[s.selected].key.starts_with("folder:") { return }
+    // A key saved twice would make the settings unreadable.
+    if s.page != 4 || !can_hide(s) { return }
     remember_hidden(mut s)
     s.hidden.push(s.hits[s.selected].clone())
     s.page = 0

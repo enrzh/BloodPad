@@ -135,6 +135,8 @@ pub fn desktop_layout(s: Launcher, w: f32, h: f32) -> DesktopLayout {
 /// and both together are brighter still. Blending is linear, so these whites look stronger than their numbers.
 pub fn selector_fill(active: bool, over: bool) -> f32 { if active && over { 0.42 } else if active { 0.34 } else if over { 0.20 } else { 0.0 } }
 pub const SELECTOR_RIM: f32 = 0.60
+/// Picture and title of a hidden app that a search found. The selector behind the picture keeps its full strength.
+pub const HIDDEN_OPACITY: f32 = 0.5
 
 pub fn symbol(s: Launcher, mut v: ui.View<Action>, index: u64, size: f32) {
     if index < s.symbols.len() && !s.symbols[index].is_none() {
@@ -221,6 +223,8 @@ priv struct Sheet {
 
 priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, item: u64, page: Sheet, grow: f32, glow: f32, x: f32, g: DesktopLayout, label: ui.StyleId) {
     let active = page.live && !s.drag.active && selection_shown(s) && item == s.selected
+    // Hidden apps are only ever among the results of a search.
+    let veiled = s.query.len > 0 && is_hidden(s, row.key)
     let size = ease(grow)
     let lines = if g.titles == 0 { std.Vec.new<str>() } else { wrap_title(row.name, g.label, g.titles) }
     let wide = g.wide
@@ -248,10 +252,14 @@ priv fn tile(s: Launcher, mut v: ui.View<Action>, row: App, item: u64, page: She
                     hover_bg: if page.live && !s.drag.active && s.page == 0 { .Some(over) } else { .None },
                     inherit_hover: true })
                 v.col("art", ui.Box { w: .Fixed(g.selector), h: .Fixed(g.selector), style: press }) { mut v =>
-                    tile_image(s, mut v, row, g.icon)
+                    if veiled {
+                        let faint = v.style(ui.Style { opacity: HIDDEN_OPACITY })
+                        v.col("veiled", ui.Box { w: .Fixed(g.icon), h: .Fixed(g.icon), style: faint }) { mut v => tile_image(s, mut v, row, g.icon) }
+                    } else { tile_image(s, mut v, row, g.icon) }
                 }
                 if lines.len() > 0 {
-                    v.col("name", ui.Box { w: .Fixed(g.label), h: .Fixed(TITLE_GAP + g.titles.to_f32() * TITLE_LINE), pad: ui.Insets { left: 0.0, right: 0.0, top: TITLE_GAP, bottom: 0.0, specified: true } }) { mut v =>
+                    let ink = v.style(ui.Style { opacity: if veiled { HIDDEN_OPACITY } else { 1.0 } })
+                    v.col("name", ui.Box { w: .Fixed(g.label), h: .Fixed(TITLE_GAP + g.titles.to_f32() * TITLE_LINE), pad: ui.Insets { left: 0.0, right: 0.0, top: TITLE_GAP, bottom: 0.0, specified: true }, style: ink }) { mut v =>
                         for i in 0..lines.len() {
                             v.row_ix(i, ui.Box { h: .Fixed(TITLE_LINE) }) { mut v => v.text_box("line", lines[i], .Fill, .Fixed(TITLE_LINE), label) }
                         }

@@ -365,7 +365,7 @@ test "temporary absence and hiding do not lose membership or duplicate apps" {
     s.page = 4
     hide_current(mut s)
     saved(mut s, true)
-    assert s.hits.is_empty()
+    assert s.hits.len() == 1 && s.hidden.len() == 1 && s.hits[0].key == s.hidden[0].key
     s.query = ""
     switch_page(mut s, 2)
     unhide(mut s, 0)
